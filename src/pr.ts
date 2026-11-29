@@ -32,7 +32,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { type Parsed } from "./args.ts";
-import { gone, step, writeOutline } from "./gone.ts";
+import { gone, pullMain, step, writeOutline } from "./gone.ts";
 import {
   addLabel,
   autoMerge,
@@ -212,16 +212,14 @@ export async function pr(given: Parsed): Promise<void> {
   step("git", "fetch", "--quiet", "origin", "main");
   if (!newOnMain()) fail(`${branch} has nothing that isn't on main.`);
 
-  // Before verify, so it runs on the tree CI will, and a conflict stops before anything is pushed.
-  const caught = catchUp();
-  if ("conflicts" in caught) fail(conflictAdvice(caught.conflicts));
-  if (caught.merged)
-    console.log(`Merged origin/main into ${branch}, so verify runs on the result.`);
-
-  writeOutline();
-  const verifying = Date.now();
-  step("pnpm", "run", "verify");
-  const verified = took(Date.now() - verifying);
+  let verifying = 0;
+  const conflicts = verifyOnMain(() => {
+    writeOutline();
+    const started = Date.now();
+    step("pnpm", "run", "verify");
+    verifying += Date.now() - started;
+  });
+  if (conflicts.length) fail(conflictAdvice(conflicts));
   step("git", "push", "--quiet", "--set-upstream", "origin", branch);
 
   // A failed call says so in a line. A pull request that opened but couldn't be labelled is
@@ -234,7 +232,7 @@ export async function pr(given: Parsed): Promise<void> {
     return existing;
   });
   onGitHub(() => autoMerge(opened.number));
-  console.log(`${opened.url}, after verify took ${verified}`);
+  console.log(`${opened.url}, after verify took ${took(verifying)}`);
   if (given.flag("wait")) await merged(branch, opened.number, opened.url);
 }
 
@@ -246,10 +244,15 @@ export async function pr(given: Parsed): Promise<void> {
  * another push, another `ci` run and a second `verify`. The rule is [`pr` merges `main`
  * first](../docs/rules.md#github).
  *
+ * `main` can move while `verify` runs, and the pull request would then open behind, with a `ci` run
+ * it can't merge on. So `pr` looks again after `verify`. Where `main` moved, it merges it and runs
+ * `verify` again, until `main` holds still over a run. That costs time on the laptop, and saves a
+ * `ci` run.
+ *
  * It's a merge and never a rebase, and it never force-pushes, since the branch may be on GitHub
- * already. A conflict stops `pr` before `verify` and before any push. The merge is left in the tree
- * and not aborted, so whoever resolves it has the markers in front of them. Running `pr` again
- * after the commit finds `main` already in the branch, so it merges nothing.
+ * already. A conflict stops `pr` before any push. The merge is left in the tree and not aborted,
+ * so whoever resolves it has the markers in front of them. Running `pr` again after the commit
+ * finds `main` already in the branch, so it merges nothing.
  *
  * It runs on the pull request a title adds to as well, since that branch is switched to first.
  */
@@ -272,6 +275,25 @@ export function catchUp(dir = "."): CaughtUp {
     const conflicts = unresolved(dir);
     if (!conflicts.length) throw error;
     return { conflicts };
+  }
+}
+
+/** Runs `verify` on the branch in `dir` with `main` merged in, again for as long as `main` moves
+ *  during it. Returns the files a merge left conflicted, which is none once `verify` has run on
+ *  all of `main`. */
+export function verifyOnMain(verify: () => void, dir = "."): string[] {
+  for (let runs = 0; ; runs++) {
+    const caught = catchUp(dir);
+    if ("conflicts" in caught) return caught.conflicts;
+    if (runs && !caught.merged) return [];
+    if (caught.merged) {
+      console.log(
+        runs
+          ? "main moved while verify ran, so it's merged in and verify runs again."
+          : "Merged origin/main into the branch, so verify runs on the result.",
+      );
+    }
+    verify();
   }
 }
 
@@ -431,7 +453,7 @@ async function merged(branch: string, number: number, url: string): Promise<void
     step("git", "switch", "--quiet", "--detach", "origin/main");
   } else {
     step("git", "switch", "--quiet", "main");
-    step("git", "pull", "--quiet", "--prune");
+    pullMain();
   }
   step("git", "branch", "--quiet", "--delete", "--force", branch);
   writeOutline();
