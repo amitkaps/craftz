@@ -12,12 +12,20 @@
  */
 import { tmp } from "./temp.ts";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import {
   catchUp as catchUpCheckout,
+  ending,
   goneIn,
   heldBy,
   tipsIn,
@@ -299,6 +307,57 @@ test("gone says why the branch's pull request can't merge, and what to run", () 
   expect(said("BEHIND", [ran("FAILURE")], [], true)).toBe(
     `#7 is a draft, and ci failed on it. ${aside} Fix it and push to keep.`,
   );
+});
+
+// Agents read the last few lines of a command. `pr`'s were `verify`'s, so a failure showed no cause
+// and the next command ran the checks again to find it.
+function quiet(code: number, live = false) {
+  const base = tmp("craftz-own-");
+  const noisy = `console.log("a test's noise"); console.error("the cause"); process.exit(${code})`;
+  const from = pathToFileURL(join(import.meta.dirname, "..", "src", "pr.ts")).href;
+  const script = `import { quietly } from ${JSON.stringify(from)};
+quietly([process.execPath, "-e", ${JSON.stringify(noisy)}], ${live});`;
+  const ran = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    env: { ...process.env, TMPDIR: base },
+  });
+  return { ...ran, base, said: ran.stdout + ran.stderr };
+}
+
+test("a verify that passes prints none of its output, and leaves no file", () => {
+  const { status, said, base } = quiet(0);
+  expect(status).toBe(0);
+  expect(said).not.toContain("noise");
+  expect(said).not.toContain("the cause");
+  expect(readdirSync(base)).toEqual([]);
+});
+
+test("a verify that fails prints its output, and last says where it's saved", () => {
+  const { status, stdout, stderr, base } = quiet(3);
+  expect(status).toBe(1);
+  expect(stdout).toBe("a test's noise\nthe cause\n");
+  const [folder = ""] = readdirSync(base);
+  const log = join(base, folder, "output.log");
+  expect(readFileSync(log, "utf8")).toBe(stdout);
+  // Both of the last two lines name it, so a reader of one or two finds it.
+  const last = stderr.trim().split("\n").slice(-2);
+  expect(last[0]).toContain(log);
+  expect(last[0]).toContain("failed");
+  expect(last[1]).toContain(folder);
+});
+
+test("in a terminal, verify's output shows as it runs", () => {
+  expect(quiet(0, true).said).toContain("a test's noise");
+});
+
+test("gone ends with what needs doing, the branch's own pull request last", () => {
+  expect(ending("browser failed", ["Kept a."], "#7 conflicts.")).toEqual([
+    "browser failed",
+    "Kept a.",
+    "#7 conflicts.",
+  ]);
+  expect(ending("browser passed", [])).toEqual(["browser passed"]);
+  expect(ending(undefined, [])).toEqual([]);
 });
 
 test("a change goes into the open pull request with its exact title", () => {
