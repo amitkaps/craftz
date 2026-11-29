@@ -123,6 +123,7 @@ type Raw = {
   html_url: string;
   mergeable_state?: string;
   auto_merge?: object | null;
+  draft?: boolean;
   head: { sha: string; ref: string };
   labels?: { name: string }[];
 };
@@ -139,6 +140,7 @@ export type Pull = {
   mergedAt?: string;
   labels: string[];
   autoMerge: boolean;
+  draft: boolean;
 };
 
 export const pullOf = (raw: Raw): Pull => ({
@@ -151,6 +153,7 @@ export const pullOf = (raw: Raw): Pull => ({
   mergeStateStatus: (raw.mergeable_state ?? "unknown").toUpperCase(),
   labels: (raw.labels ?? []).map((label) => label.name),
   autoMerge: Boolean(raw.auto_merge),
+  draft: Boolean(raw.draft),
   ...(raw.merged_at ? { mergedAt: raw.merged_at } : {}),
 });
 

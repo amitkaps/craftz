@@ -511,20 +511,6 @@ export function timingOf(pr: State, updates = 0): string {
     .join(", ");
 }
 
-/** Updates a pull request's branch, or merges it, and says whether it did. Either can lose a race,
- *  which only means asking again. */
-export function move(next: "update" | "merge", number: number): boolean {
-  try {
-    // A pull request that's merging reads as behind its own merge for a moment, and then there's
-    // nothing to update. Auto-merge can wait minutes after the checks pass, so a merge is made here.
-    if (next === "update") updateBranch(number);
-    else squashMerge(number);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function landed(number: number, url: string): Promise<string> {
   let updates = 0;
   for (;;) {
@@ -543,12 +529,21 @@ async function landed(number: number, url: string): Promise<string> {
       fail(`${url} conflicts with main. Run pnpm pr with its title, and resolve what it stops at.`);
     }
     if (next === "update") {
-      if (move(next, number)) {
+      try {
+        updateBranch(number);
         updates++;
         console.log(`${url} fell behind main, so its branch is updated and CI runs again.`);
+      } catch {
+        // A pull request that's merging reads as behind its own merge for a moment, and then
+        // there's nothing to update, so a failed update only means asking again.
       }
     } else if (next === "merge") {
-      move(next, number);
+      // Auto-merge can wait minutes after the checks pass.
+      try {
+        squashMerge(number);
+      } catch {
+        // A merge that lost a race only means asking again.
+      }
     } else if (next !== "ask") fail(`${next.failed} failed on ${url}.`);
   }
 }
