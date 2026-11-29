@@ -24,6 +24,7 @@ import {
   branchOf,
   catchUp,
   labelsIn,
+  leftBy,
   nextOf,
   startOn,
   timingOf,
@@ -314,6 +315,55 @@ const landOnMain = (elsewhere: string, file: string, text: string): void => {
   git(elsewhere, "commit", "--quiet", "--message", `change ${file}`);
   git(elsewhere, "push", "--quiet", "origin", "HEAD:main");
 };
+
+// A branch whose pull request, #1, squash-merged. GitHub keeps a pull request's head at
+// `refs/pull/1/head` after the branch is gone.
+function branchMerged(): { dir: string; elsewhere: string; origin: string; head: string } {
+  const repo = branchBehindMain();
+  writeFileSync(join(repo.dir, "a.txt"), "mine\n");
+  git(repo.dir, "commit", "--quiet", "--all", "--message", "mine");
+  const head = git(repo.dir, "rev-parse", "HEAD");
+  git(repo.dir, "push", "--quiet", "origin", "HEAD:refs/pull/1/head");
+  landOnMain(repo.elsewhere, "a.txt", "mine\n");
+  return { ...repo, head };
+}
+
+const commit = (dir: string, file: string): string => {
+  writeFileSync(join(dir, file), "more\n");
+  git(dir, "add", "--all");
+  git(dir, "commit", "--quiet", "--message", `add ${file}`);
+  return git(dir, "rev-parse", "HEAD");
+};
+
+test("a branch made from main under a merged pull request's name is a new one", () => {
+  const { dir, head } = branchMerged();
+  git(dir, "fetch", "--quiet", "origin");
+  git(dir, "switch", "--quiet", "--force-create", "change", "origin/main");
+  expect(leftBy(1, head, dir)).toBe("reused");
+  commit(dir, "c.txt");
+  expect(leftBy(1, head, dir)).toBe("reused");
+});
+
+test("a merged branch has only the commits of its own made after the merge", () => {
+  const { dir, head } = branchMerged();
+  expect(leftBy(1, head, dir)).toBe("nothing");
+  // Merging main in afterwards brings its commits, none of them the branch's own.
+  git(dir, "fetch", "--quiet", "origin");
+  git(dir, "merge", "--quiet", "--no-edit", "origin/main");
+  expect(leftBy(1, head, dir)).toBe("nothing");
+  const after = commit(dir, "c.txt");
+  expect(leftBy(1, head, dir)).toEqual({ after: [after] });
+});
+
+test("a merged branch is known by its head on GitHub, which the checkout may lack", () => {
+  const { dir, elsewhere } = branchMerged();
+  // GitHub's copy gained a commit, as from updating the branch, before it merged.
+  git(elsewhere, "fetch", "--quiet", "origin", "refs/pull/1/head");
+  git(elsewhere, "switch", "--quiet", "--detach", "FETCH_HEAD");
+  const head = commit(elsewhere, "d.txt");
+  git(elsewhere, "push", "--quiet", "origin", "HEAD:refs/pull/1/head");
+  expect(leftBy(1, head, dir)).toBe("nothing");
+});
 
 test("main has moved with no conflict: the branch is merged, not rebased", () => {
   const { dir, elsewhere } = branchBehindMain();

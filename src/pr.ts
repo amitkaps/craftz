@@ -90,7 +90,9 @@ export const branchOf = (title: string): string =>
  *   when it's ready before the last one merged, and a failed check stops it, with the change kept.
  * - **Merged:** it starts a new branch from `origin/main`, carrying the working tree, so the
  *   merged commits stay behind. A squash merge leaves them looking unmerged, and a new pull
- *   request would carry them again. It stops if the branch has commits made after the merge.
+ *   request would carry them again. It stops if the branch has commits made after the merge, and
+ *   says how to move them. A branch that only has the name is new
+ *   ([A reused name](#a-reused-name)).
  * - **Closed without merging:** it stops.
  * - **None:** the branch was made by hand, and the change goes on it.
  *
@@ -117,6 +119,53 @@ export type OpenPr = { title: string; headRefName: string };
 /** The open pull request with exactly this title, of those GitHub's search found. */
 export const titled = (prs: OpenPr[], title: string): OpenPr | undefined =>
   prs.find((it) => it.title === title);
+
+/** @prose
+ * # A reused name
+ *
+ * A branch made again under a merged pull request's name is a new branch, and the change goes on
+ * it. That happens in a cloud session, which is told to work on one branch by name.
+ *
+ * The name finds the pull request, and the commits say whether the branch is still its own. It is
+ * when they share one that `main` lacks, which a squash merge leaves behind. The pull request's
+ * head is fetched from `refs/pull/<number>/head`, which GitHub keeps after the branch is gone, and
+ * which holds commits this checkout may never have had, like an update from `main`.
+ *
+ * Counting every commit since that head refused such a branch, since `main` has moved on by at
+ * least the squash commit. The only way past it looked like a force-push.
+ *
+ * Commits are matched by id, so one rewritten since, as by a rebase, counts as new work. Where it
+ * adds nothing to `main`, `pr` still stops, as [Nothing new](#nothing-new) says.
+ */
+/** What a merged pull request, whose last commit is `head`, left on the branch checked out in
+ *  `dir`. It's `reused` when the branch shares none of its commits, and so only has its name.
+ *  Otherwise it's `nothing`, or the commits made on the branch since, oldest first. */
+export function leftBy(
+  number: number,
+  head: string,
+  dir = ".",
+): "reused" | "nothing" | { after: string[] } {
+  const commits = (...args: string[]): string[] =>
+    capture("git", ["rev-list", ...args], dir)
+      .split("\n")
+      .filter(Boolean);
+  capture(
+    "git",
+    [
+      "fetch",
+      "--quiet",
+      "origin",
+      "+refs/heads/main:refs/remotes/origin/main",
+      `refs/pull/${number}/head`,
+    ],
+    dir,
+  );
+  const merged = new Set(commits(`origin/main..${head}`));
+  if (!commits("origin/main..HEAD").some((commit) => merged.has(commit))) return "reused";
+  // A merge of `main` made since has no work of its own to lose.
+  const after = commits("--reverse", "--no-merges", "HEAD", `^${head}`, "^origin/main");
+  return after.length ? { after } : "nothing";
+}
 
 /** Opens the pull request for what's in the working tree, and waits for it with `--wait`. */
 export async function pr(given: Parsed): Promise<void> {
@@ -159,6 +208,10 @@ export async function pr(given: Parsed): Promise<void> {
       // A branch with no pull request, or no `gh`, starts as a new one.
     }
   }
+  if (found?.state === "MERGED" && leftBy(found.number, found.headRefOid) === "reused") {
+    console.log(`${branch} only has the name of #${found.number}, so the change goes on it.`);
+    found = undefined;
+  }
   let start = startOn(branch, title, found);
   if ("stop" in start) fail(start.stop);
   // A branch whose pull request is open has a copy on GitHub, which may have commits of its own.
@@ -191,14 +244,14 @@ export async function pr(given: Parsed): Promise<void> {
     start = { from: "origin" };
   }
   if (start.from === "origin" && found) {
-    let after = "0";
-    try {
-      after = output("git", "rev-list", "--count", `${found.headRefOid}..HEAD`);
-    } catch {
-      // A merged head git no longer has counts as nothing added after it.
+    const left = leftBy(found.number, found.headRefOid);
+    if (typeof left === "object") {
+      const next = branchOf(title) === branch ? "<new-branch>" : branchOf(title);
+      const short = left.after.map((commit) => commit.slice(0, 8)).join(" ");
+      fail(
+        `${branch} has commits made after #${found.number} merged. Move them with \`git switch --create ${next} origin/main\` and \`git cherry-pick ${short}\`, then run pnpm pr again.`,
+      );
     }
-    if (after !== "0") fail(`${branch} has commits made after #${found.number} merged.`);
-    step("git", "fetch", "--quiet", "origin", "main");
   }
   if (start.from !== "here") {
     branch = branchOf(title);
