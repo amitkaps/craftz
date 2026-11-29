@@ -32,6 +32,7 @@ import { staleActions } from "./actions.ts";
 import { HELD_BY_HAND, heldTools } from "./held.ts";
 import { checkSettings, writeSettings } from "./apply.ts";
 import { catchUp } from "./gone.ts";
+import { type Check, failedCheck } from "./github.ts";
 import { fixFiles } from "./rules.ts";
 import { heldIn } from "./rules/shared.ts";
 import {
