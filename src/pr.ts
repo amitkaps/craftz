@@ -34,10 +34,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { type Parsed } from "./args.ts";
 import { gone, pullMain, step, writeOutline } from "./gone.ts";
 import {
+  type Check,
   addLabel,
   autoMerge,
   checksOn,
   createPull,
+  failedCheck,
   openPulls,
   pullFrom,
   pullNumber,
@@ -361,7 +363,8 @@ function mainElsewhere(): string | undefined {
  *
  * It asks GitHub every ten seconds, and stops at the first check that fails, with the pull request
  * left open to fix and run again. A check counts by its latest run, since adding a label starts
- * a new run that cancels the old one.
+ * a new run that cancels the old one. It stops at a conflict with `main` too. GitHub runs no `ci`
+ * on a conflicted pull request, so one whose last checks passed would be waited on for good.
  *
  * A pull request that falls behind `main`, because another merged first, has its branch updated,
  * so CI runs again on what it would merge, and it says so, since that's why the wait is longer.
@@ -378,13 +381,6 @@ function mainElsewhere(): string | undefined {
  * another, so it switches to `origin/main` instead, detached, and the branch goes either way.
  * Last, it writes `outline.md` from what it's on, as `gone` does ([the outline](gone.ts#the-outline)).
  */
-/** A check on a pull request's head commit, as `gh pr view` lists it. */
-export type Check = {
-  name?: string;
-  conclusion?: string;
-  startedAt?: string;
-  completedAt?: string;
-};
 /** What the wait reads of a pull request. */
 export type State = {
   state: string;
@@ -392,7 +388,27 @@ export type State = {
   mergedAt?: string;
   statusCheckRollup: Check[];
 };
-const FAILED = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"];
+
+/** What the wait does next about a pull request. `ask` is to ask GitHub again. */
+export type Next =
+  | "merged"
+  | "closed"
+  | "update"
+  | "merge"
+  | "conflict"
+  | "ask"
+  | { failed: string };
+
+export function nextOf(pr: State): Next {
+  if (pr.state === "MERGED") return "merged";
+  if (pr.state === "CLOSED") return "closed";
+  if (pr.mergeStateStatus === "BEHIND") return "update";
+  if (pr.mergeStateStatus === "CLEAN") return "merge";
+  // GitHub runs no `ci` on a conflicted pull request, so there's nothing to wait for.
+  if (pr.mergeStateStatus === "DIRTY") return "conflict";
+  const failed = failedCheck(pr.statusCheckRollup);
+  return failed ? { failed: failed.name ?? "A check" } : "ask";
+}
 
 /** How long a span of time took, in seconds, minutes and seconds, or hours and minutes. */
 export function took(ms: number): string {
@@ -433,9 +449,13 @@ async function landed(number: number, url: string): Promise<string> {
       ...(now.mergedAt ? { mergedAt: now.mergedAt } : {}),
       statusCheckRollup: checksOn(now.headRefOid),
     };
-    if (pr.state === "MERGED") return timingOf(pr, updates);
-    if (pr.state === "CLOSED") fail(`${url} was closed without merging.`);
-    if (pr.mergeStateStatus === "BEHIND") {
+    const next = nextOf(pr);
+    if (next === "merged") return timingOf(pr, updates);
+    if (next === "closed") fail(`${url} was closed without merging.`);
+    if (next === "conflict") {
+      fail(`${url} conflicts with main. Run pnpm pr with its title, and resolve what it stops at.`);
+    }
+    if (next === "update") {
       try {
         updateBranch(number);
         updates++;
@@ -444,24 +464,14 @@ async function landed(number: number, url: string): Promise<string> {
         // A pull request that's merging reads as behind its own merge for a moment, and then
         // there's nothing to update, so a failed update only means asking again.
       }
-      continue;
-    }
-    if (pr.mergeStateStatus === "CLEAN") {
+    } else if (next === "merge") {
       // Auto-merge can wait minutes after the checks pass.
       try {
         squashMerge(number);
       } catch {
         // A merge that lost a race only means asking again.
       }
-      continue;
-    }
-    const latest = new Map<string, Check>();
-    for (const check of pr.statusCheckRollup) {
-      const seen = latest.get(check.name ?? "");
-      if ((check.startedAt ?? "") >= (seen?.startedAt ?? "")) latest.set(check.name ?? "", check);
-    }
-    const failed = [...latest.values()].find((check) => FAILED.includes(check.conclusion ?? ""));
-    if (failed) fail(`${failed.name ?? "A check"} failed on ${url}.`);
+    } else if (next !== "ask") fail(`${next.failed} failed on ${url}.`);
   }
 }
 

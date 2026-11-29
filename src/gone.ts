@@ -20,8 +20,7 @@
  * The branch you're on may have a pull request that's ready but not yet merged, since GitHub's
  * auto-merge can take minutes after the checks pass. So when its checks passed on an up-to-date
  * branch, `gone` merges it first, as `pr`'s wait does ([pr.ts](pr.ts#waiting-for-the-merge)).
- * When they haven't, it says the pull request is still open, so nobody polls GitHub for it. The
- * next `pnpm pr` waits for it.
+ * Otherwise it says where the pull request stands ([below](#your-pull-request)).
  *
  * A squash merge puts a new commit on `main`, so git can't tell the branch merged, and it's
  * deleted with `--force`. When the branch you're on is one of them, it switches to `main` and
@@ -52,12 +51,22 @@
  * doesn't fail the command, since the branches are already where they should be.
  */
 import { execFileSync } from "node:child_process";
-import { type Pull, api, pullFrom, settledPull, squashMerge } from "./github.ts";
+import {
+  type Check,
+  type Pull,
+  api,
+  checksOn,
+  failedCheck,
+  pullFrom,
+  settledPull,
+  squashMerge,
+} from "./github.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { finding } from "@amitkaps/markz/rules";
 import { capture } from "./reference.ts";
 import { browserOnMain } from "./browser.ts";
+import { LABELS } from "./settings.ts";
 import { clear, cleared } from "./temp.ts";
 
 /** Runs a step of `pr` or `gone`, with its output shown. A step that fails stops the command with
@@ -153,7 +162,45 @@ function mergedIn(dir: string): Gone[] {
   );
 }
 
-// Merges the open pull request of `branch` once its checks pass, or says it's still open. Without
+/** @prose
+ * # Your pull request
+ *
+ * `gone` says why the open pull request on the branch you're on can't merge, and the command that
+ * moves it on. So nobody has to watch a pull request to find out.
+ *
+ * It may have a conflict with `main` or a failed check, or be behind `main`, and none of those
+ * clears on its own. With none of them, it's still on its way, and the next `pnpm pr` waits for it.
+ *
+ * It says nothing of any other pull request. Several agents may work in one repository, and their
+ * pull requests likely share an author, so the checkout is what tells them apart. A list of every
+ * stuck one, with its command, would send each agent to fix the same pull request. One whose agent
+ * has gone stays as it is, until a person hands it to someone.
+ */
+const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+/** What `gone` says of the open pull request on the branch you're on: why it can't merge and what
+ *  to run, or only that it hasn't merged yet. */
+export function unmerged(
+  pr: Pick<Pull, "number" | "title" | "mergeStateStatus" | "labels">,
+  checks: Check[],
+): string {
+  const label = pr.labels.find((name) => LABELS.some((each) => each.name === name));
+  const again = `\`pnpm pr --title ${quoted(pr.title)}${label ? ` --label ${label}` : ""}\``;
+  const it = `#${pr.number}`;
+  if (pr.mergeStateStatus === "DIRTY") {
+    return `${it} conflicts with main, so it gets no ci run. Run ${again}, resolve the conflict it stops at, commit, and run it again.`;
+  }
+  const failed = failedCheck(checks);
+  if (failed) {
+    return `${failed.name ?? "A check"} failed on ${it}. Fix it, then run ${again}.`;
+  }
+  if (pr.mergeStateStatus === "BEHIND") {
+    return `${it} is behind main, so it can't merge. Run ${again}.`;
+  }
+  return `${it} hasn't merged yet. \`pnpm pr\` with the next title waits for it.`;
+}
+
+// Merges the open pull request of `branch` once its checks pass, or says where it stands. Without
 // `gh`, or with no pull request, it does nothing.
 function mergeReady(branch: string): void {
   let pr: Pull | undefined;
@@ -173,7 +220,13 @@ function mergeReady(branch: string): void {
       // A merge GitHub refuses, or one that lost a race, leaves the pull request to auto-merge.
     }
   }
-  console.log(`#${pr.number} hasn't merged yet. \`pnpm pr\` with the next title waits for it.`);
+  try {
+    console.log(unmerged(pr, checksOn(pr.headRefOid)));
+  } catch (error) {
+    console.log(
+      `#${pr.number} hasn't merged yet, and its checks weren't read. ${(error as Error).message}`,
+    );
+  }
 }
 
 /** @prose

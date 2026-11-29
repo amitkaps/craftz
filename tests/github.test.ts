@@ -39,6 +39,11 @@ test("a pull request's merge state is upper case, and unknown until GitHub has w
   expect(pullOf(raw).mergeStateStatus).toBe("UNKNOWN");
 });
 
+test("a pull request's labels are their names, and none where GitHub lists none", () => {
+  expect(pullOf({ ...raw, labels: [{ name: "fixed" }] }).labels).toEqual(["fixed"]);
+  expect(pullOf(raw).labels).toEqual([]);
+});
+
 test("what runs in a cloud session stays off GraphQL, which its proxy refuses", () => {
   for (const file of ["pr", "gone", "status", "release"]) {
     const source = readFileSync(new URL(`../src/${file}.ts`, import.meta.url), "utf8");

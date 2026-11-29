@@ -16,6 +16,7 @@ import {
   goneIn,
   keptBecause,
   pullMain,
+  unmerged,
   writeOutline,
 } from "../src/gone.ts";
 import { joined } from "../src/args.ts";
@@ -23,6 +24,7 @@ import {
   branchOf,
   catchUp,
   labelsIn,
+  nextOf,
   startOn,
   timingOf,
   titled,
@@ -201,6 +203,40 @@ test("a merge says what CI took, the runs a fall behind added, and the wait afte
   expect(timingOf(pr)).toBe("CI took 45s, merged 12m 0s after it passed");
   expect(timingOf(pr, 1)).toBe("CI took 45s, ran 2 times, merged 12m 0s after it passed");
   expect(timingOf({ ...pr, mergedAt: undefined, statusCheckRollup: [] })).toBe("");
+});
+
+const ran = (conclusion: string, startedAt = "2026-11-29T10:00:00Z") => ({
+  name: "ci",
+  conclusion,
+  startedAt,
+});
+
+test("the wait stops on a conflict or a failed check, and acts on a pull request that can move", () => {
+  const next = (mergeStateStatus: string, checks = [ran("SUCCESS")], state = "OPEN") =>
+    nextOf({ state, mergeStateStatus, statusCheckRollup: checks });
+  expect(next("DIRTY")).toBe("conflict");
+  expect(next("BEHIND", [ran("FAILURE")])).toBe("update");
+  expect(next("CLEAN")).toBe("merge");
+  expect(next("BLOCKED", [ran("FAILURE")])).toEqual({ failed: "ci" });
+  expect(next("BLOCKED", [ran("CANCELLED"), ran("SUCCESS", "2026-11-29T10:01:00Z")])).toBe("ask");
+  expect(next("UNKNOWN", [], "MERGED")).toBe("merged");
+  expect(next("DIRTY", [], "CLOSED")).toBe("closed");
+});
+
+test("gone says why the branch's pull request can't merge, and what to run", () => {
+  const said = (mergeStateStatus: string, checks = [ran("SUCCESS")], labels: string[] = []) =>
+    unmerged({ number: 7, title: "Keep Ann's branch", mergeStateStatus, labels }, checks);
+  const run = "`pnpm pr --title 'Keep Ann'\\''s branch'`";
+  expect(said("DIRTY")).toBe(
+    `#7 conflicts with main, so it gets no ci run. Run ${run}, resolve the conflict it stops at, commit, and run it again.`,
+  );
+  expect(said("BEHIND", [ran("FAILURE")])).toBe(`ci failed on #7. Fix it, then run ${run}.`);
+  expect(said("BEHIND")).toBe(`#7 is behind main, so it can't merge. Run ${run}.`);
+  expect(said("BLOCKED", [])).toBe(
+    "#7 hasn't merged yet. `pnpm pr` with the next title waits for it.",
+  );
+  // A package's `pr` stops without a label, so the command carries the pull request's own.
+  expect(said("BEHIND", [], ["stale", "fixed"])).toContain("branch' --label fixed`");
 });
 
 test("a change goes into the open pull request with its exact title", () => {
