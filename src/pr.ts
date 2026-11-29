@@ -91,7 +91,7 @@ export const branchOf = (title: string): string =>
  * - **Merged:** it starts a new branch from `origin/main`, carrying the working tree, so the
  *   merged commits stay behind. A squash merge leaves them looking unmerged, and a new pull
  *   request would carry them again. It stops if the branch has commits made after the merge, and
- *   says how to move them. A branch that only has the name is new
+ *   says how to move them. A branch that only has the name is new, and takes the title's
  *   ([A reused name](#a-reused-name)).
  * - **Closed without merging:** it stops.
  * - **None:** the branch was made by hand, and the change goes on it.
@@ -123,8 +123,13 @@ export const titled = (prs: OpenPr[], title: string): OpenPr | undefined =>
 /** @prose
  * # A reused name
  *
- * A branch made again under a merged pull request's name is a new branch, and the change goes on
- * it. That happens in a cloud session, which is told to work on one branch by name.
+ * A branch made again under a merged pull request's name is a new branch. `pr` renames it after
+ * the title, with its commits, and the change goes on it. That happens in a cloud session, which
+ * is told to work on one branch by name.
+ *
+ * The old name isn't kept, so each branch has one pull request. A name with two leaves a lookup by
+ * branch unsure which is meant, and makes the merged branch hard to tell from the new one. The
+ * upstream goes with the name, since it points at the old branch on GitHub.
  *
  * The name finds the pull request, and the commits say whether the branch is still its own. It is
  * when they share one that `main` lacks, which a squash merge leaves behind. The pull request's
@@ -165,6 +170,16 @@ export function leftBy(
   // A merge of `main` made since has no work of its own to lose.
   const after = commits("--reverse", "--no-merges", "HEAD", `^${head}`, "^origin/main");
   return after.length ? { after } : "nothing";
+}
+
+/** Renames the branch checked out in `dir` to `name`, with its commits, and drops the upstream it
+ *  had under its old name. */
+export function renameBranch(name: string, dir = "."): void {
+  step("git", "-C", dir, "branch", "--move", name);
+  const format = "--format=%(upstream)";
+  if (capture("git", ["for-each-ref", format, `refs/heads/${name}`], dir).trim()) {
+    step("git", "-C", dir, "branch", "--unset-upstream");
+  }
 }
 
 /** Opens the pull request for what's in the working tree, and waits for it with `--wait`. */
@@ -209,7 +224,12 @@ export async function pr(given: Parsed): Promise<void> {
     }
   }
   if (found?.state === "MERGED" && leftBy(found.number, found.headRefOid) === "reused") {
-    console.log(`${branch} only has the name of #${found.number}, so the change goes on it.`);
+    const own = branchOf(title);
+    if (own !== branch) {
+      renameBranch(own);
+      console.log(`${branch} is the name of #${found.number}, which merged, so it's ${own} now.`);
+      branch = own;
+    }
     found = undefined;
   }
   let start = startOn(branch, title, found);
