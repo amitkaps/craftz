@@ -11,31 +11,36 @@
  * request however it was opened, by `pr` or by a GitHub tool.
  *
  * It watches only the branch you're on, which is what makes a pull request yours. It notes the
- * number at the start, so the checkout can move on while it runs, and it never touches the
- * checkout. [`gone`](gone.ts) does that.
+ * number at the start, so the checkout can move on while it runs.
  *
- * What it won't do keeps it inside what GitHub's auto-merge would have done, at a bounded cost:
+ * # It only reports
  *
- * - **Auto-merge off.** It neither updates nor merges, since someone may be holding it.
- * - **Updates.** It stops after three. Pull requests waiting together put each other behind, and
- *   each update is another CI run.
- * - **Time.** It stops after 25 minutes, which also covers one blocked for a reason it can't name.
- *   The hook's own time limit is longer, so the watch ends itself and says why.
- * - **Errors.** A call to GitHub that fails ends the watch with its message, with no retry.
+ * It changes nothing, on GitHub or in the checkout. Auto-merge, which [`pr`](pr.ts) turns on,
+ * merges a pull request, and so does [`gone`](gone.ts). `pr` updates one that's behind and runs
+ * `verify` on the result. A watch that wrote too would race a running `pr`, and could act on a
+ * pull request someone is holding. The price is a turn of the agent's for a branch that's behind.
+ *
+ * Two readings mislead. A pull request reads as behind its own merge for a moment, so behind, or
+ * ready with auto-merge off, is believed the second time in a row. And a draft whose checks
+ * passed reads as ready, though nothing can merge it. So a draft's watch ends once its checks
+ * finish, and says nothing unless one failed or it conflicts.
+ *
+ * It stops after 25 minutes, which also covers one blocked for a reason it can't name. The hook's
+ * own time limit is longer, so the watch ends itself and says why. A call to GitHub that fails
+ * ends it with the message, with no retry.
  *
  * Fixing what stopped it, and noticing two branches stacked on each other, are out of scope.
  */
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { finding } from "@amitkaps/markz/rules";
 import { again, unmerged } from "./gone.ts";
-import { type Check, type Pull, checksOn, pullFrom, pullNumber } from "./github.ts";
-import { move, nextOf, timingOf } from "./pr.ts";
+import { type Check, type Pull, checksOn, failedCheck, pullFrom, pullNumber } from "./github.ts";
+import { nextOf, timingOf } from "./pr.ts";
 import { capture } from "./reference.ts";
 import { running } from "./temp.ts";
 
 const PAUSE = 10_000;
 const LIMIT = 25 * 60 * 1000;
-const UPDATES = 3;
 
 /** A pull request with the checks on its last commit. */
 export type Watched = Pull & { checks: Check[] };
@@ -43,7 +48,6 @@ export type Watched = Pull & { checks: Check[] };
 /** What a watch asks of GitHub and the clock. */
 export interface Github {
   read(): Watched;
-  act(next: "update" | "merge", number: number): void;
   pause(): Promise<void>;
   now(): number;
 }
@@ -61,6 +65,7 @@ export type Need =
 /** How a watch ended. `head` is the commit it ended on. */
 export type Outcome =
   | { kind: "merged"; timing: string }
+  | { kind: "draft" }
   | { kind: "needs"; what: Need; head: string; words: string };
 
 /** Watches `start` until it merges or needs the agent. */
@@ -68,7 +73,8 @@ export async function watch(start: Pull, github: Github): Promise<Outcome> {
   const { number, headRefName: branch } = start;
   const end = github.now() + LIMIT;
   let head = start.headRefOid;
-  let updates = 0;
+  let last: Need | undefined;
+  let draft = start.draft;
   const needs = (what: Need, words: string): Outcome => ({
     kind: "needs",
     what,
@@ -83,32 +89,43 @@ export async function watch(start: Pull, github: Github): Promise<Outcome> {
       head = pr.headRefOid;
       const state = { ...pr, statusCheckRollup: pr.checks };
       const next = nextOf(state);
-      if (next === "merged") return { kind: "merged", timing: timingOf(state, updates) };
+      if (next === "merged") return { kind: "merged", timing: timingOf(state) };
       if (next === "closed") return needs("closed", `#${number} was closed without merging.`);
-      if (next === "conflict") return needs("conflict", unmerged(pr, pr.checks));
-      if (next === "update" || next === "merge") {
-        if (!pr.autoMerge) {
-          const is = next === "update" ? "behind main" : "ready";
-          return needs(
-            "auto-merge-off",
-            `#${number} is ${is}, but auto-merge is off, so it's left as it is. If it should merge, run ${again(pr)}, which turns it on. Someone may be holding it.`,
-          );
-        }
-        if (next === "update" && updates === UPDATES) {
-          return needs(
-            "behind",
-            `#${number} is still behind main after ${UPDATES} updates. Run ${again(pr)} once main is quieter.`,
-          );
-        }
-        if (next === "update") updates++;
-        github.act(next, number);
-      } else if (next !== "ask") {
-        return needs("failed", unmerged(pr, pr.checks));
+      draft = pr.draft;
+      // A ready one may still merge with a check that failed, if that check isn't required.
+      const failed = next === "merge" ? undefined : failedCheck(pr.checks);
+      if (next === "conflict" || failed) {
+        const what = next === "conflict" ? "conflict" : "failed";
+        // `pr` would turn auto-merge on, which a draft is held back from.
+        if (!draft) return needs(what, unmerged(pr, pr.checks));
+        const wrong = failed
+          ? `${failed.name ?? "a check"} failed on it`
+          : "it conflicts with main";
+        return needs(what, `#${number} is a draft, and ${wrong}. Fix it and push to ${branch}.`);
       }
+      let seen: Need | undefined;
+      if (draft) {
+        // Nothing merges a draft, so with its checks finished there's nothing left to see.
+        if (pr.checks.length && pr.checks.every((check) => check.conclusion)) {
+          return { kind: "draft" };
+        }
+      } else if (next === "update" || next === "merge") {
+        if (!pr.autoMerge) seen = "auto-merge-off";
+        else if (next === "update") seen = "behind";
+      }
+      if (seen && seen === last) {
+        const words =
+          seen === "behind"
+            ? `#${number} is behind main, which auto-merge doesn't fix. If you've started the next change, carry on, since its \`pnpm pr\` updates this one first. Otherwise run ${again(pr)}.`
+            : `#${number} is ${next === "update" ? "behind main" : "ready"}, but auto-merge is off, so it won't merge by itself. If it should, run ${again(pr)}, which turns it on. Someone may be holding it.`;
+        return needs(seen, words);
+      }
+      last = seen;
     } catch (error) {
       return needs("error", `Watching #${number} stopped. ${(error as Error).message}`);
     }
     if (github.now() >= end) {
+      if (draft) return { kind: "draft" };
       return needs(
         "slow",
         `#${number} is still open after ${LIMIT / 60_000} minutes. \`pnpm gone\` says where it stands.`,
@@ -147,9 +164,6 @@ export function firstTime(file: string, problem: string): boolean {
   return true;
 }
 
-/** Whether the last problem `file` recorded is `head` falling behind after every update. */
-export const gaveUp = (file: string, head: string): boolean => toldIn(file) === `${head} behind`;
-
 /** @prose
  * # As a hook
  *
@@ -163,8 +177,6 @@ export const gaveUp = (file: string, head: string): boolean => toldIn(file) === 
  * folder. A turn on a branch with no open pull request ends it at once.
  *
  * It runs where Claude is working, so an agent in a worktree has that worktree's branch watched.
- * A commit it gave up on as behind isn't watched again. A new watch would update it three more
- * times at the end of every turn.
  */
 /** Runs `craftz wait` and returns its exit code. */
 export async function wait(hook: boolean): Promise<number> {
@@ -186,7 +198,6 @@ export async function wait(hook: boolean): Promise<number> {
     return 0;
   }
   const file = capture("git", ["rev-parse", "--git-path", `craftz-wait-${found.number}`]).trim();
-  if (hook && gaveUp(`${file}.told`, found.headRefOid)) return 0;
   if (!claim(`${file}.watching`)) {
     say(`#${found.number} is already watched.`);
     return 0;
@@ -200,7 +211,6 @@ export async function wait(hook: boolean): Promise<number> {
         const pr = pullNumber(number);
         return { ...pr, checks: checksOn(pr.headRefOid) };
       },
-      act: (next) => void move(next, number),
       pause: () => new Promise((resolve) => setTimeout(resolve, PAUSE)),
       now: Date.now,
     });
@@ -209,6 +219,10 @@ export async function wait(hook: boolean): Promise<number> {
   }
   if (outcome.kind === "merged") {
     say(`#${number} merged${outcome.timing && `, ${outcome.timing}`}.`);
+    return 0;
+  }
+  if (outcome.kind === "draft") {
+    say(`#${number} is a draft, so nothing will merge it.`);
     return 0;
   }
   if (hook && !firstTime(`${file}.told`, `${outcome.head} ${outcome.what}`)) return 0;

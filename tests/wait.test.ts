@@ -1,14 +1,14 @@
 /** @prose
  * # The watch's test
  *
- * Holds `craftz wait` to its limits, with GitHub and the clock passed in. So each way a watch ends
- * runs in no time, and without a pull request.
+ * Holds `craftz wait` to when it wakes the agent, with GitHub and the clock passed in. So each way a
+ * watch ends runs in no time, and without a pull request.
  */
 import { tmp } from "./temp.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { claim, firstTime, gaveUp, type Github, type Watched, watch } from "../src/wait.ts";
+import { claim, firstTime, type Github, type Watched, watch } from "../src/wait.ts";
 
 const pull = (more: Partial<Watched> = {}): Watched => ({
   number: 7,
@@ -20,57 +20,87 @@ const pull = (more: Partial<Watched> = {}): Watched => ({
   headRefName: "the-change",
   labels: ["fixed"],
   autoMerge: true,
+  draft: false,
   checks: [],
   ...more,
 });
 
 // A GitHub that answers with `states` in turn, then the last of them again, and a clock that each
 // pause moves on by ten seconds.
-function github(...states: Watched[]): Github & { acted: string[] } {
+function github(...states: Watched[]): Github {
   let time = 0;
   let at = 0;
-  const acted: string[] = [];
   return {
-    acted,
     read: () => states[Math.min(at++, states.length - 1)] ?? pull(),
-    act: (next) => void acted.push(next),
     pause: async () => void (time += 10_000),
     now: () => time,
   };
 }
 
-const failed = [{ name: "ci", status: "COMPLETED", conclusion: "FAILURE" }];
+const failed = [{ name: "ci", conclusion: "FAILURE" }];
+const passed = [{ name: "ci", conclusion: "SUCCESS" }];
+const running = [{ name: "ci" }];
 
-test("a watch updates and merges until the pull request has merged", async () => {
-  const it = github(
-    pull(),
-    pull({ mergeStateStatus: "BEHIND" }),
-    pull({ mergeStateStatus: "CLEAN" }),
-    pull({ state: "MERGED", autoMerge: false }),
-  );
+test("a watch waits while auto-merge merges the pull request", async () => {
+  const clean = pull({ mergeStateStatus: "CLEAN", checks: passed });
+  const it = github(pull(), clean, clean, clean, pull({ state: "MERGED", autoMerge: false }));
   expect(await watch(pull(), it)).toMatchObject({ kind: "merged" });
-  expect(it.acted).toEqual(["update", "merge"]);
 });
 
 test.each([
   ["conflict", pull({ mergeStateStatus: "DIRTY" }), "conflicts with main"],
   ["failed", pull({ checks: failed }), "ci failed on #7"],
+  ["failed", pull({ mergeStateStatus: "BEHIND", checks: failed }), "ci failed on #7"],
   ["closed", pull({ state: "CLOSED" }), "closed without merging"],
+  ["behind", pull({ mergeStateStatus: "BEHIND" }), "is behind main"],
   ["auto-merge-off", pull({ mergeStateStatus: "CLEAN", autoMerge: false }), "auto-merge is off"],
   ["auto-merge-off", pull({ mergeStateStatus: "BEHIND", autoMerge: false }), "auto-merge is off"],
-])("a watch stops for the agent on %s, and changes nothing", async (what, state, words) => {
-  const it = github(state);
-  const outcome = await watch(pull(), it);
+])("a watch wakes the agent on %s", async (what, state, words) => {
+  const outcome = await watch(pull(), github(state));
   expect(outcome).toMatchObject({ kind: "needs", what });
   expect(outcome.kind === "needs" && outcome.words).toContain(words);
   expect(outcome.kind === "needs" && outcome.words).toContain("the-change");
-  expect(it.acted).toEqual([]);
 });
 
-test("a watch updates a branch three times, then stops", async () => {
-  const it = github(pull({ mergeStateStatus: "BEHIND" }));
-  expect(await watch(pull(), it)).toMatchObject({ kind: "needs", what: "behind" });
-  expect(it.acted).toEqual(["update", "update", "update"]);
+// A pull request reads as behind its own merge for a moment, and one being merged by hand as ready.
+test("one reading of behind, or of ready with auto-merge off, wakes nobody", async () => {
+  const it = github(
+    pull({ mergeStateStatus: "BEHIND" }),
+    pull(),
+    pull({ mergeStateStatus: "CLEAN", autoMerge: false }),
+    pull({ state: "MERGED" }),
+  );
+  expect(await watch(pull(), it)).toMatchObject({ kind: "merged" });
+});
+
+// GitHub reports a draft whose checks passed as clean, though nothing can merge it.
+test.each(["CLEAN", "BEHIND", "DRAFT"])(
+  "a draft that reads %s ends the watch quietly",
+  async (status) => {
+    const draft = pull({ draft: true, autoMerge: false, mergeStateStatus: status, checks: passed });
+    expect(await watch(pull(), github(draft))).toMatchObject({ kind: "draft" });
+  },
+);
+
+test("a draft is watched while its checks run, and a failed one wakes the agent", async () => {
+  const draft = { draft: true, autoMerge: false, mergeStateStatus: "BEHIND" };
+  const it = github(
+    pull({ ...draft, checks: running }),
+    pull({ ...draft, checks: running }),
+    pull({ ...draft, checks: failed }),
+  );
+  const outcome = await watch(pull(), it);
+  expect(outcome).toMatchObject({ kind: "needs", what: "failed" });
+  const words = outcome.kind === "needs" ? outcome.words : "";
+  expect(words).toContain("a draft");
+  expect(words).not.toContain("pnpm pr");
+});
+
+// Checks take a moment to appear after a push, so none isn't all of them finished.
+test("a draft with no checks is watched until the time limit, then left quietly", async () => {
+  const it = github(pull({ draft: true, autoMerge: false, mergeStateStatus: "CLEAN" }));
+  expect(await watch(pull(), it)).toMatchObject({ kind: "draft" });
+  expect(it.now()).toBe(25 * 60_000);
 });
 
 test("a watch stops after 25 minutes of waiting", async () => {
@@ -109,14 +139,4 @@ test("a problem is told once for each commit", () => {
   expect(firstTime(file, "a1 failed")).toBe(false);
   expect(firstTime(file, "a1 conflict")).toBe(true);
   expect(firstTime(file, "a2 conflict")).toBe(true);
-});
-
-test("a commit given up on as behind isn't updated again", () => {
-  const file = join(tmp("craftz-wait-"), "told");
-  expect(gaveUp(file, "a1")).toBe(false);
-  firstTime(file, "a1 failed");
-  expect(gaveUp(file, "a1")).toBe(false);
-  firstTime(file, "a1 behind");
-  expect(gaveUp(file, "a1")).toBe(true);
-  expect(gaveUp(file, "a2")).toBe(false);
 });
