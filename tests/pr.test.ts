@@ -11,7 +11,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vite-plus/test";
-import { goneIn, keptBecause, pullMain, writeOutline } from "../src/gone.ts";
+import {
+  catchUp as catchUpCheckout,
+  goneIn,
+  keptBecause,
+  pullMain,
+  writeOutline,
+} from "../src/gone.ts";
 import { joined } from "../src/args.ts";
 import {
   branchOf,
@@ -21,7 +27,7 @@ import {
   timingOf,
   titled,
   took,
-  verifyOnMain,
+  verifyCaughtUp,
 } from "../src/pr.ts";
 import { here } from "../src/reference.ts";
 import { LABELS } from "../src/settings.ts";
@@ -279,7 +285,7 @@ test("main has moved with no conflict: the branch is merged, not rebased", () =>
   git(dir, "commit", "--quiet", "--all", "--message", "mine");
   const mine = git(dir, "rev-parse", "HEAD");
   landOnMain(elsewhere, "b.txt", "theirs\n");
-  expect(catchUp(dir)).toEqual({ merged: true });
+  expect(catchUp(dir)).toEqual({ merged: ["origin/main"] });
   expect(readFileSync(join(dir, "b.txt"), "utf8")).toBe("theirs\n");
   expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("mine\n");
   expect(git(dir, "rev-parse", "HEAD^1")).toBe(mine);
@@ -294,7 +300,7 @@ test("main has moved with a conflict: it stops with the files named, merge left 
   const pushed = git(dir, "ls-remote", origin);
   landOnMain(elsewhere, "a.txt", "theirs\n");
   const after = git(dir, "ls-remote", origin);
-  expect(catchUp(dir)).toEqual({ conflicts: ["a.txt"] });
+  expect(catchUp(dir)).toEqual({ conflicts: ["a.txt"], from: "origin/main" });
   // The merge is left for whoever resolves it, and nothing is pushed.
   expect(git(dir, "rev-parse", "--verify", "MERGE_HEAD")).toMatch(/^[0-9a-f]{40}$/);
   expect(readFileSync(join(dir, "a.txt"), "utf8")).toContain("<<<<<<<");
@@ -307,7 +313,7 @@ test("main hasn't moved: nothing changes", () => {
   writeFileSync(join(dir, "a.txt"), "mine\n");
   git(dir, "commit", "--quiet", "--all", "--message", "mine");
   const head = git(dir, "rev-parse", "HEAD");
-  expect(catchUp(dir)).toEqual({ merged: false });
+  expect(catchUp(dir)).toEqual({ merged: [] });
   expect(git(dir, "rev-parse", "HEAD")).toBe(head);
   expect(git(dir, "status", "--porcelain")).toBe("");
 });
@@ -317,11 +323,11 @@ test("a merge to main while verify runs is merged in, and verify runs again", ()
   writeFileSync(join(dir, "a.txt"), "mine\n");
   git(dir, "commit", "--quiet", "--all", "--message", "mine");
   const seen: string[] = [];
-  const conflicts = verifyOnMain(() => {
+  const conflict = verifyCaughtUp(() => {
     seen.push(readFileSync(join(dir, "b.txt"), "utf8"));
     if (seen.length === 1) landOnMain(elsewhere, "b.txt", "theirs\n");
   }, dir);
-  expect(conflicts).toEqual([]);
+  expect(conflict).toBeUndefined();
   expect(seen).toEqual(["one\n", "theirs\n"]);
   expect(git(dir, "merge-base", "--is-ancestor", "origin/main", "HEAD")).toBe("");
 });
@@ -331,10 +337,10 @@ test("verify runs once while main holds still, and not at all on a conflict", ()
   writeFileSync(join(dir, "a.txt"), "mine\n");
   git(dir, "commit", "--quiet", "--all", "--message", "mine");
   let runs = 0;
-  expect(verifyOnMain(() => runs++, dir)).toEqual([]);
+  expect(verifyCaughtUp(() => runs++, dir)).toBeUndefined();
   expect(runs).toBe(1);
   landOnMain(elsewhere, "a.txt", "theirs\n");
-  expect(verifyOnMain(() => runs++, dir)).toEqual(["a.txt"]);
+  expect(verifyCaughtUp(() => runs++, dir)).toMatchObject({ conflicts: ["a.txt"] });
   expect(runs).toBe(1);
 });
 
@@ -384,4 +390,55 @@ test("a diverged main with a change the move would overwrite stops, and keeps it
   // The next run finds the branch it made, and moves on once the change is gone.
   git(dir, "checkout", "--quiet", "--", "a.txt");
   expect(git(dir, "rev-parse", String(pullMain(dir)))).toBe(stray);
+});
+
+// A pull request's branch, pushed, with a commit GitHub has and the checkout lacks, as the "Update
+// branch" button leaves.
+function branchAheadOnGitHub(file: string): { dir: string; elsewhere: string } {
+  const { dir, elsewhere } = branchBehindMain();
+  writeFileSync(join(dir, "a.txt"), "mine\n");
+  git(dir, "commit", "--quiet", "--all", "--message", "mine");
+  git(dir, "push", "--quiet", "origin", "change");
+  git(elsewhere, "fetch", "--quiet", "origin", "change");
+  git(elsewhere, "switch", "--quiet", "--create", "change", "origin/change");
+  writeFileSync(join(elsewhere, file), "theirs\n");
+  git(elsewhere, "add", "--all");
+  git(elsewhere, "commit", "--quiet", "--message", "added on GitHub");
+  git(elsewhere, "push", "--quiet", "origin", "change");
+  return { dir, elsewhere };
+}
+
+test("commits GitHub's copy of the branch has are merged in, so the push goes through", () => {
+  const { dir } = branchAheadOnGitHub("c.txt");
+  writeFileSync(join(dir, "b.txt"), "mine too\n");
+  git(dir, "commit", "--quiet", "--all", "--message", "a fix");
+  expect(catchUp(dir, "change")).toEqual({ merged: ["origin/change"] });
+  expect(readFileSync(join(dir, "c.txt"), "utf8")).toBe("theirs\n");
+  expect(() => git(dir, "push", "--quiet", "origin", "change")).not.toThrow();
+});
+
+test("a conflict with GitHub's copy of the branch names it", () => {
+  const { dir } = branchAheadOnGitHub("b.txt");
+  writeFileSync(join(dir, "b.txt"), "mine too\n");
+  git(dir, "commit", "--quiet", "--all", "--message", "a fix");
+  expect(catchUp(dir, "change")).toEqual({ conflicts: ["b.txt"], from: "origin/change" });
+});
+
+test("a branch GitHub has no copy of catches up on main alone", () => {
+  const { dir, elsewhere } = branchBehindMain();
+  landOnMain(elsewhere, "b.txt", "theirs\n");
+  expect(catchUp(dir, "change")).toEqual({ merged: ["origin/main"] });
+});
+
+// A new branch has nothing `main` lacks, so it looked merged, and an agent's worktree was removed
+// before it had written anything.
+test("a new branch in another worktree is kept, and one checked out nowhere is deleted", () => {
+  const { dir } = branchBehindMain();
+  git(dir, "switch", "--quiet", "main");
+  const other = join(dir, "..", "other");
+  git(dir, "worktree", "add", "--quiet", "-b", "fresh", other, "origin/main");
+  expect(catchUpCheckout(dir)).toBe("on main, pulled, 1 merged branch deleted");
+  expect(existsSync(join(other, "a.txt"))).toBe(true);
+  const branches = git(dir, "for-each-ref", "--format=%(refname:short)", "refs/heads");
+  expect(branches.split("\n")).toEqual(["fresh", "main"]);
 });

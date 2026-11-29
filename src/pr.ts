@@ -6,7 +6,7 @@
  * a person and an agent take the same steps everywhere, from the version the repository installs.
  *
  * On `main`, it starts a branch named after the title. It commits what's changed, with the title
- * as the message, and merges in what has landed on `main` ([Catching up with main](#catching-up-with-main)).
+ * as the message, and merges in what the branch lacks from GitHub ([Catching up](#catching-up)).
  * It writes the outline, runs `verify`, pushes, opens the pull request and turns on auto-merge.
  * `verify` checks and doesn't write, so the outline is written here, for the agent working on
  * the branch.
@@ -159,6 +159,8 @@ export async function pr(given: Parsed): Promise<void> {
   }
   let start = startOn(branch, title, found);
   if ("stop" in start) fail(start.stop);
+  // A branch whose pull request is open has a copy on GitHub, which may have commits of its own.
+  let open = start.from === "here" && found?.state === "OPEN";
   if (start.from !== "here") {
     const into = titled(openPulls(), title);
     if (into) {
@@ -171,11 +173,11 @@ export async function pr(given: Parsed): Promise<void> {
       } catch {
         local = false;
       }
-      if (local) {
-        step("git", "switch", "--quiet", branch);
-        step("git", "merge", "--quiet", "--ff-only", `origin/${branch}`);
-      } else step("git", "switch", "--quiet", "--track", `origin/${branch}`);
+      // A local branch behind GitHub's catches up below, once the change is committed on it.
+      if (local) step("git", "switch", "--quiet", branch);
+      else step("git", "switch", "--quiet", "--track", `origin/${branch}`);
       start = { from: "here" };
+      open = true;
     }
   }
   if (start.from === "merge" && found) {
@@ -213,13 +215,17 @@ export async function pr(given: Parsed): Promise<void> {
   if (!newOnMain()) fail(`${branch} has nothing that isn't on main.`);
 
   let verifying = 0;
-  const conflicts = verifyOnMain(() => {
-    writeOutline();
-    const started = Date.now();
-    step("pnpm", "run", "verify");
-    verifying += Date.now() - started;
-  });
-  if (conflicts.length) fail(conflictAdvice(conflicts));
+  const conflict = verifyCaughtUp(
+    () => {
+      writeOutline();
+      const started = Date.now();
+      step("pnpm", "run", "verify");
+      verifying += Date.now() - started;
+    },
+    ".",
+    open ? branch : undefined,
+  );
+  if (conflict) fail(conflictAdvice(conflict.conflicts, conflict.from));
   step("git", "push", "--quiet", "--set-upstream", "origin", branch);
 
   // A failed call says so in a line. A pull request that opened but couldn't be labelled is
@@ -237,60 +243,74 @@ export async function pr(given: Parsed): Promise<void> {
 }
 
 /** @prose
- * # Catching up with main
+ * # Catching up
  *
- * Before `verify`, `pr` merges what has landed on `main` into the branch, so a conflict, or a test
- * the merge breaks, shows up here and not on GitHub after the pull request opens. There it costs
- * another push, another `ci` run and a second `verify`. The rule is [`pr` merges `main`
- * first](../docs/rules.md#github).
+ * Before `verify`, `pr` merges what GitHub has and the branch lacks, from `main` and from the pull
+ * request's own copy there. The rule is [`pr` merges `main` first](../docs/rules.md#github).
  *
- * `main` can move while `verify` runs, and the pull request would then open behind, with a `ci` run
- * it can't merge on. So `pr` looks again after `verify`. Where `main` moved, it merges it and runs
- * `verify` again, until `main` holds still over a run. That costs time on the laptop, and saves a
- * `ci` run.
+ * - **`main`.** A conflict, or a test the merge breaks, shows up here and not on GitHub after the
+ *   pull request opens. There it costs another push, another `ci` run and a second `verify`.
+ * - **The branch's copy.** An open pull request's branch can gain commits on GitHub, as from its
+ *   "Update branch" button or another checkout. A push without them is rejected. It's merged first,
+ *   since it may have `main` merged in already. A new branch has no copy of its own, so a branch on
+ *   GitHub that only shares its name is never merged.
+ *
+ * Either can move while `verify` runs, and the push would then be rejected, or open a pull request
+ * that's behind, with a `ci` run it can't merge on. So `pr` looks again after `verify`. Where one
+ * moved, it merges it and runs `verify` again, until both hold still over a run. That costs time
+ * on the laptop, and saves a `ci` run.
  *
  * It's a merge and never a rebase, and it never force-pushes, since the branch may be on GitHub
  * already. A conflict stops `pr` before any push. The merge is left in the tree and not aborted,
  * so whoever resolves it has the markers in front of them. Running `pr` again after the commit
- * finds `main` already in the branch, so it merges nothing.
+ * finds it already in the branch, so it merges nothing.
  *
  * It runs on the pull request a title adds to as well, since that branch is switched to first.
  */
-export type CaughtUp = { merged: boolean } | { conflicts: string[] };
+export type Conflict = { conflicts: string[]; from: string };
+export type CaughtUp = { merged: string[] } | Conflict;
 
-/** Fetches `origin/main` and merges it into the branch checked out in `dir`, if the branch lacks any of it. */
-export function catchUp(dir = "."): CaughtUp {
+/** Fetches `main`, and the branch `own` names if GitHub has it, and merges into the branch checked
+ *  out in `dir` whichever it lacks any of. */
+export function catchUp(dir = ".", own?: string): CaughtUp {
   const git = (...args: string[]): string => capture("git", args, dir).trim();
-  git("fetch", "--quiet", "origin", "main");
-  try {
-    git("merge-base", "--is-ancestor", "origin/main", "HEAD");
-    return { merged: false };
-  } catch {
-    // `origin/main` has commits the branch lacks.
+  const copy = own && git("ls-remote", "--heads", "origin", `refs/heads/${own}`);
+  const merged: string[] = [];
+  for (const name of own && copy ? [own, "main"] : ["main"]) {
+    const from = `origin/${name}`;
+    git("fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/${from}`);
+    try {
+      git("merge-base", "--is-ancestor", from, "HEAD");
+      continue;
+    } catch {
+      // It has commits the branch lacks.
+    }
+    try {
+      git("merge", "--no-edit", "--quiet", from);
+      merged.push(from);
+    } catch (error) {
+      const conflicts = unresolved(dir);
+      if (!conflicts.length) throw error;
+      return { conflicts, from };
+    }
   }
-  try {
-    git("merge", "--no-edit", "--quiet", "origin/main");
-    return { merged: true };
-  } catch (error) {
-    const conflicts = unresolved(dir);
-    if (!conflicts.length) throw error;
-    return { conflicts };
-  }
+  return { merged };
 }
 
-/** Runs `verify` on the branch in `dir` with `main` merged in, again for as long as `main` moves
- *  during it. Returns the files a merge left conflicted, which is none once `verify` has run on
- *  all of `main`. */
-export function verifyOnMain(verify: () => void, dir = "."): string[] {
+/** Runs `verify` on the branch in `dir` once it's caught up, again for as long as GitHub moves
+ *  during it. Returns the conflict that stopped it, or nothing once `verify` has run on all of
+ *  what GitHub has. */
+export function verifyCaughtUp(verify: () => void, dir = ".", own?: string): Conflict | undefined {
   for (let runs = 0; ; runs++) {
-    const caught = catchUp(dir);
-    if ("conflicts" in caught) return caught.conflicts;
-    if (runs && !caught.merged) return [];
-    if (caught.merged) {
+    const caught = catchUp(dir, own);
+    if ("conflicts" in caught) return caught;
+    const what = caught.merged.join(" and ");
+    if (runs && !what) return undefined;
+    if (what) {
       console.log(
         runs
-          ? "main moved while verify ran, so it's merged in and verify runs again."
-          : "Merged origin/main into the branch, so verify runs on the result.",
+          ? `${what} moved while verify ran. Merged it in, and verify runs again.`
+          : `Merged ${what} into the branch, so verify runs on the result.`,
       );
     }
     verify();
@@ -301,8 +321,9 @@ export function verifyOnMain(verify: () => void, dir = "."): string[] {
 export const unresolved = (dir = "."): string[] =>
   capture("git", ["diff", "--name-only", "--diff-filter=U"], dir).split("\n").filter(Boolean);
 
-const conflictAdvice = (files: string[]): string =>
-  `Merging main conflicts in ${files.join(", ")}. Resolve them, commit, and run pnpm pr again.`;
+const conflictAdvice = (files: string[], from?: string): string =>
+  `${from ? `Merging ${from}` : "The last merge"} conflicts in ${files.join(", ")}. ` +
+  "Resolve them, commit, and run pnpm pr again.";
 
 /** @prose
  * # Nothing new
