@@ -550,9 +550,6 @@ failed ||= trial?.ok === false;
  * run did, like one opened by hand. Its own is closed then, and the report says so rather than
  * counting a failure. Any other conflict fails the repository, to be read by hand.
  */
-type Check = { name?: string; conclusion?: string; startedAt?: string };
-const FAILED = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"];
-
 // The craftz that `main` installs, read from GitHub, since the clone is from before the run. A
 // `main` that can't be read installs none.
 function craftzOnMain(repo: string): string | undefined {
@@ -605,12 +602,7 @@ async function merge(state: State): Promise<string | undefined> {
       await run("gh", ["pr", "merge", url, "--squash"]).catch(() => undefined);
       continue;
     }
-    const latest = new Map<string, Check>();
-    for (const check of pr.statusCheckRollup) {
-      const seen = latest.get(check.name ?? "");
-      if ((check.startedAt ?? "") >= (seen?.startedAt ?? "")) latest.set(check.name ?? "", check);
-    }
-    const bad = [...latest.values()].find((check) => FAILED.includes(check.conclusion ?? ""));
+    const bad = failedCheck(pr.statusCheckRollup);
     if (bad) return `${bad.name ?? "a check"} failed on ${url}`;
   }
 }

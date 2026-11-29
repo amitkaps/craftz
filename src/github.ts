@@ -123,6 +123,7 @@ type Raw = {
   html_url: string;
   mergeable_state?: string;
   head: { sha: string; ref: string };
+  labels?: { name: string }[];
 };
 
 /** A pull request as the rest of craftz reads it, in the words `gh pr view --json` used. */
@@ -135,6 +136,7 @@ export type Pull = {
   headRefName: string;
   mergeStateStatus: string;
   mergedAt?: string;
+  labels: string[];
 };
 
 export const pullOf = (raw: Raw): Pull => ({
@@ -145,6 +147,7 @@ export const pullOf = (raw: Raw): Pull => ({
   headRefOid: raw.head.sha,
   headRefName: raw.head.ref,
   mergeStateStatus: (raw.mergeable_state ?? "unknown").toUpperCase(),
+  labels: (raw.labels ?? []).map((label) => label.name),
   ...(raw.merged_at ? { mergedAt: raw.merged_at } : {}),
 });
 
@@ -227,6 +230,19 @@ export type Check = {
   startedAt?: string;
   completedAt?: string;
 };
+
+const FAILED = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"];
+
+/** The first check that failed, each check counted by its latest run, since a new run, like one a
+ *  label starts, cancels the old one. */
+export function failedCheck(checks: Check[]): Check | undefined {
+  const latest = new Map<string, Check>();
+  for (const check of checks) {
+    const seen = latest.get(check.name ?? "");
+    if ((check.startedAt ?? "") >= (seen?.startedAt ?? "")) latest.set(check.name ?? "", check);
+  }
+  return [...latest.values()].find((check) => FAILED.includes(check.conclusion ?? ""));
+}
 
 /** The check runs on a commit, and the commit statuses an outside CI sets, as one list. */
 export function checksOn(sha: string): Check[] {
