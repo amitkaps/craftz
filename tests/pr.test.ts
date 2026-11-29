@@ -6,7 +6,9 @@
  * Writing the outline runs in a new repository, once with prose installed and once without.
  *
  * The tests that delete branches find a `gh` that fails first on their `PATH`. The real one asked
- * GitHub about a repository that doesn't exist, and a test timed out waiting.
+ * GitHub about a repository that doesn't exist, and a test timed out waiting. The one that runs
+ * `gone` gives it an empty temporary folder, too. `gone` sizes every folder craftz left in there,
+ * and the run's own holds what every other test writes ([temp.ts](temp.ts)).
  */
 import { tmp } from "./temp.ts";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -578,6 +580,7 @@ test("gone keeps a branch with commits of its own after GitHub deleted it", () =
   commit(dir, "c.txt");
   const kept = git(dir, "rev-parse", "HEAD");
   const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  vi.stubEnv("TMPDIR", tmp("craftz-own-"));
   const said = execFileSync(process.execPath, [cli, "gone"], { cwd: dir, encoding: "utf8" });
   expect(said).toContain("Kept change.");
   expect(git(dir, "rev-parse", "change")).toBe(kept);
