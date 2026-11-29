@@ -10,7 +10,9 @@
  * - **Its branch on GitHub is gone.** GitHub deletes a branch once its pull request merges.
  * - **Its last commit is a merged pull request's last commit.** That catches a branch GitHub kept,
  *   and one that never tracked GitHub's, like `gh pr checkout`'s or one fetched by hand.
- * - **Its last commit is on `main`.** It has nothing `main` lacks.
+ * - **Its last commit is on `main`,** and no other worktree has it checked out. It has nothing
+ *   `main` lacks. A branch that's new looks the same, and in another worktree someone may be about
+ *   to work on it, like a second agent.
  *
  * The last two compare commits, so a branch with a commit made after its merge is kept. The
  * merged pull requests come from `gh`, and without it only the other two count.
@@ -97,13 +99,16 @@ export interface Gone {
 
 /** The branches in `git for-each-ref`'s tab-separated lines, as branch, upstream track,
  *  worktree and last commit, that merged: their upstream is gone, or `merged` says their last
- *  commit is. `main` never is. */
-export const goneIn = (refs: string, merged: (commit: string) => boolean = () => false): Gone[] =>
+ *  commit is, given the worktree that has them. `main` never is. */
+export const goneIn = (
+  refs: string,
+  merged: (commit: string, worktree: string) => boolean = () => false,
+): Gone[] =>
   refs
     .split("\n")
     .map((line) => line.split("\t"))
-    .filter(([branch, track, , commit = ""]) => {
-      return branch && branch !== "main" && (track === "[gone]" || merged(commit));
+    .filter(([branch, track, worktree = "", commit = ""]) => {
+      return branch && branch !== "main" && (track === "[gone]" || merged(commit, worktree));
     })
     .map(([branch = "", , worktree]) => (worktree ? { branch, worktree } : { branch }));
 
@@ -135,6 +140,7 @@ const onMain = (commit: string, dir = "."): boolean => {
 function mergedIn(dir: string): Gone[] {
   outputIn(dir, "fetch", "--quiet", "--prune");
   const heads = mergedHeads(dir);
+  const here = outputIn(dir, "rev-parse", "--show-toplevel");
   return goneIn(
     outputIn(
       dir,
@@ -142,7 +148,8 @@ function mergedIn(dir: string): Gone[] {
       "--format=%(refname:short)%09%(upstream:track)%09%(worktreepath)%09%(objectname)",
       "refs/heads",
     ),
-    (commit) => heads.has(commit) || onMain(commit, dir),
+    (commit, worktree) =>
+      heads.has(commit) || ((!worktree || worktree === here) && onMain(commit, dir)),
   );
 }
 
