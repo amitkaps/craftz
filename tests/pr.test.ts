@@ -11,9 +11,18 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vite-plus/test";
-import { goneIn, keptBecause, writeOutline } from "../src/gone.ts";
+import { goneIn, keptBecause, pullMain, writeOutline } from "../src/gone.ts";
 import { joined } from "../src/args.ts";
-import { branchOf, catchUp, labelsIn, startOn, timingOf, titled, took } from "../src/pr.ts";
+import {
+  branchOf,
+  catchUp,
+  labelsIn,
+  startOn,
+  timingOf,
+  titled,
+  took,
+  verifyOnMain,
+} from "../src/pr.ts";
 import { here } from "../src/reference.ts";
 import { LABELS } from "../src/settings.ts";
 import { parse, walk } from "@amitkaps/markz";
@@ -301,4 +310,78 @@ test("main hasn't moved: nothing changes", () => {
   expect(catchUp(dir)).toEqual({ merged: false });
   expect(git(dir, "rev-parse", "HEAD")).toBe(head);
   expect(git(dir, "status", "--porcelain")).toBe("");
+});
+
+test("a merge to main while verify runs is merged in, and verify runs again", () => {
+  const { dir, elsewhere } = branchBehindMain();
+  writeFileSync(join(dir, "a.txt"), "mine\n");
+  git(dir, "commit", "--quiet", "--all", "--message", "mine");
+  const seen: string[] = [];
+  const conflicts = verifyOnMain(() => {
+    seen.push(readFileSync(join(dir, "b.txt"), "utf8"));
+    if (seen.length === 1) landOnMain(elsewhere, "b.txt", "theirs\n");
+  }, dir);
+  expect(conflicts).toEqual([]);
+  expect(seen).toEqual(["one\n", "theirs\n"]);
+  expect(git(dir, "merge-base", "--is-ancestor", "origin/main", "HEAD")).toBe("");
+});
+
+test("verify runs once while main holds still, and not at all on a conflict", () => {
+  const { dir, elsewhere } = branchBehindMain();
+  writeFileSync(join(dir, "a.txt"), "mine\n");
+  git(dir, "commit", "--quiet", "--all", "--message", "mine");
+  let runs = 0;
+  expect(verifyOnMain(() => runs++, dir)).toEqual([]);
+  expect(runs).toBe(1);
+  landOnMain(elsewhere, "a.txt", "theirs\n");
+  expect(verifyOnMain(() => runs++, dir)).toEqual(["a.txt"]);
+  expect(runs).toBe(1);
+});
+
+test("a main that's only behind is fast-forwarded", () => {
+  const { dir, elsewhere } = branchBehindMain();
+  landOnMain(elsewhere, "b.txt", "theirs\n");
+  git(dir, "switch", "--quiet", "main");
+  expect(pullMain(dir)).toBeUndefined();
+  expect(git(dir, "rev-parse", "HEAD")).toBe(git(elsewhere, "rev-parse", "HEAD"));
+  expect(git(dir, "branch", "--list", "main-*")).toBe("");
+});
+
+// A plain `git pull` failed here, or merged on `main`, by whatever `pull.rebase` said.
+test("a diverged main keeps its commits on a branch, and becomes GitHub's", () => {
+  const { dir, elsewhere } = branchBehindMain();
+  git(dir, "switch", "--quiet", "main");
+  writeFileSync(join(dir, "a.txt"), "stray\n");
+  git(dir, "commit", "--quiet", "--all", "--message", "stray");
+  const stray = git(dir, "rev-parse", "HEAD");
+  landOnMain(elsewhere, "b.txt", "theirs\n");
+  writeFileSync(join(dir, "new.txt"), "not committed\n");
+  const kept = pullMain(dir);
+  expect(kept).toMatch(/^main-kept-[0-9a-f]+$/);
+  expect(git(dir, "rev-parse", String(kept))).toBe(stray);
+  expect(git(dir, "branch", "--show-current")).toBe("main");
+  expect(git(dir, "rev-parse", "HEAD")).toBe(git(elsewhere, "rev-parse", "HEAD"));
+  expect(readFileSync(join(dir, "new.txt"), "utf8")).toBe("not committed\n");
+});
+
+test("a diverged main with a change the move would overwrite stops, and keeps it", () => {
+  const { dir } = branchBehindMain();
+  git(dir, "switch", "--quiet", "main");
+  writeFileSync(join(dir, "a.txt"), "stray\n");
+  git(dir, "commit", "--quiet", "--all", "--message", "stray");
+  const stray = git(dir, "rev-parse", "HEAD");
+  writeFileSync(join(dir, "a.txt"), "not committed\n");
+  // A step that fails exits, so it runs in a process of its own.
+  const gone = pathToFileURL(join(import.meta.dirname, "../src/gone.ts")).href;
+  const script = `import { pullMain } from "${gone}"; pullMain(${JSON.stringify(dir)});`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+  });
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain("failed, and its output above says why");
+  expect(git(dir, "rev-parse", "HEAD")).toBe(stray);
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("not committed\n");
+  // The next run finds the branch it made, and moves on once the change is gone.
+  git(dir, "checkout", "--quiet", "--", "a.txt");
+  expect(git(dir, "rev-parse", String(pullMain(dir)))).toBe(stray);
 });

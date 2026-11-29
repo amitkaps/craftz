@@ -24,8 +24,8 @@
  * A squash merge puts a new commit on `main`, so git can't tell the branch merged, and it's
  * deleted with `--force`. When the branch you're on is one of them, it switches to `main` and
  * pulls first, and on `main` it pulls too. So `gone` before a change starts it from what's live,
- * and that's when `AGENTS.md` says to run it. A `main` with commits GitHub's lacks is kept as it
- * is. `pr` leaves the branch you're on to its own rules ([pr.ts](pr.ts)).
+ * and that's when `AGENTS.md` says to run it. A pull moves any commit of `main`'s own aside
+ * ([below](#commits-on-main)). `pr` leaves the branch you're on to its own rules ([pr.ts](pr.ts)).
  *
  * Git won't delete a branch that another worktree has checked out, so that worktree is removed
  * first. One git won't remove, such as one with changes, is kept with its branch, and `gone` goes on.
@@ -169,6 +169,41 @@ function mergeReady(branch: string): void {
   console.log(`#${pr.number} hasn't merged yet. \`pnpm pr\` with the next title waits for it.`);
 }
 
+/** @prose
+ * # Commits on main
+ *
+ * Nobody pushes to `main`, so a commit that GitHub's `main` lacks never reaches anyone from there.
+ * It may still be the only copy of someone's work, so a pull moves it aside and keeps it.
+ *
+ * The commits go to a branch, `main-kept-<commit>`, `main` is set to GitHub's, and the pull says
+ * the branch's name. Uncommitted changes stay in the tree, and the pull stops where the move would
+ * overwrite one.
+ *
+ * `gone` and `pr --wait` pull this way, since whoever ran them reads what moved. A plain
+ * `git pull` failed on such a `main`, or made a merge commit on it, as `pull.rebase` said.
+ * [`catchUp`](#catching-up-a-checkout) keeps it as it is, since nobody's working in that checkout.
+ */
+/** Pulls `main`, checked out in `dir`, and returns the branch its own commits moved to, if it had
+ *  any. */
+export function pullMain(dir = "."): string | undefined {
+  const at = dir === "." ? [] : ["-C", dir];
+  const move = (...args: string[]): void => run(...at, ...args);
+  move("fetch", "--quiet", "--prune");
+  if (outputIn(dir, "rev-list", "--count", "origin/main..HEAD") === "0") {
+    move("merge", "--quiet", "--ff-only", "origin/main");
+    return undefined;
+  }
+  const head = outputIn(dir, "rev-parse", "HEAD");
+  const kept = `main-kept-${head.slice(0, 8)}`;
+  // A run that stopped at the reset below has made the branch already.
+  if (!outputIn(dir, "branch", "--list", kept, "--contains", head)) {
+    move("branch", "--no-track", kept);
+  }
+  move("reset", "--quiet", "--keep", "origin/main");
+  console.log(`main had commits GitHub's lacks. They're on ${kept} now, and main is GitHub's.`);
+  return kept;
+}
+
 /** Deletes each local branch that merged, and pulls `main` when it's on it. With `others`, the branch you're on stays, and a
  *  run that deletes nothing prints nothing. */
 export function gone({ others = false } = {}): void {
@@ -176,16 +211,9 @@ export function gone({ others = false } = {}): void {
   const current = output("branch", "--show-current");
   if (!others && current !== "main") mergeReady(current);
   const branches = mergedIn(".").filter(({ branch }) => !(others && branch === current));
-  if (branches.some(({ branch }) => branch === current)) {
-    run("switch", "--quiet", "main");
-    run("pull", "--quiet", "--prune");
-  } else if (!others && current === "main") {
-    try {
-      outputIn(".", "pull", "--quiet", "--ff-only", "--prune");
-    } catch {
-      console.log("Kept main, with commits GitHub's lacks.");
-    }
-  }
+  const leaving = branches.some(({ branch }) => branch === current);
+  if (leaving) run("switch", "--quiet", "main");
+  if (leaving || (!others && current === "main")) pullMain();
   const top = output("rev-parse", "--show-toplevel");
   for (const { branch, worktree } of branches) {
     if (worktree && worktree !== top) {
