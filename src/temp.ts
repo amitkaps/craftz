@@ -71,7 +71,8 @@ export function keep(dir: string): void {
   release(dir);
 }
 
-const running = (pid: number): boolean => {
+/** Whether a process with this id is running. */
+export const running = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;

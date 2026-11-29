@@ -64,6 +64,7 @@ export const SPECS = {
     takes: "any",
   },
   gone: { run: "pnpm gone", takes: "none" },
+  wait: { run: `${CRAFTZ} wait`, options: { hook: RUN.flag }, takes: "none" },
   clear: { run: `${CRAFTZ} clear`, options: { list: RUN.flag, all: RUN.flag }, takes: "none" },
   release: { run: `${CRAFTZ} release`, options: { notes: RUN.text }, takes: "any" },
   shot: { run: `${CRAFTZ} shot`, options: { width: RUN.text }, takes: "any" },

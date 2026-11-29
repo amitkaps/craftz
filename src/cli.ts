@@ -23,6 +23,7 @@ import { type Outcome, type Target, checkSettings, writeSettings } from "./apply
 import { deploy as upload } from "./deploy.ts";
 import { deps } from "./deps.ts";
 import { gone } from "./gone.ts";
+import { wait } from "./wait.ts";
 import { clear, report } from "./temp.ts";
 import { pr } from "./pr.ts";
 import { release } from "./release.ts";
@@ -259,6 +260,7 @@ const handlers: Record<Command, Handler> = {
     return shot(process.cwd(), given);
   },
   gone: () => gone(),
+  wait: ({ flag }) => wait(flag("hook")),
   clear: ({ flag }) => {
     console.log(report(clear(undefined, flag("list"), flag("all")), flag("list")));
     return 0;
