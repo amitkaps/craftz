@@ -32,6 +32,7 @@ import {
   labelsIn,
   leftBy,
   nextOf,
+  renameBranch,
   startOn,
   timingOf,
   titled,
@@ -378,6 +379,19 @@ test("a merged branch is known by its head on GitHub, which the checkout may lac
   const head = commit(elsewhere, "d.txt");
   git(elsewhere, "push", "--quiet", "origin", "HEAD:refs/pull/1/head");
   expect(leftBy(1, head, dir)).toBe("nothing");
+});
+
+test("a reused name is left for a new one, with the commits and no upstream", () => {
+  const { dir } = branchBehindMain();
+  git(dir, "push", "--quiet", "--set-upstream", "origin", "change");
+  const mine = commit(dir, "c.txt");
+  renameBranch("the-next-change", dir);
+  const branches = git(dir, "for-each-ref", "--format=%(refname:short)|%(upstream)", "refs/heads");
+  expect(branches.split("\n")).toEqual(["main|refs/remotes/origin/main", "the-next-change|"]);
+  expect(git(dir, "rev-parse", "HEAD")).toBe(mine);
+  // A branch with no upstream is renamed the same way.
+  renameBranch("another", dir);
+  expect(git(dir, "branch", "--show-current")).toBe("another");
 });
 
 test("main has moved with no conflict: the branch is merged, not rebased", () => {
