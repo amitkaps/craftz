@@ -36,8 +36,10 @@
  * Git won't delete a branch that another worktree has checked out, so that worktree is removed
  * first. One git won't remove, such as one with changes, is kept with its branch, and `gone` goes on.
  *
- * Then it writes `outline.md` ([the outline](#the-outline)), and last it says how the latest `browser`
- * run on `main` ended ([the browser result](browser.ts)), so a red one is the last thing read before a change.
+ * Then it writes `outline.md` ([the outline](#the-outline)). What may need doing prints after that,
+ * since an agent often reads only [a command's last lines](pr.ts#verifys-output). First comes how
+ * the latest `browser` run on `main` ended ([the browser result](browser.ts)), then each branch it
+ * kept, and last why the pull request on the branch you're on can't merge.
  *
  * # Catching up a checkout
  *
@@ -275,33 +277,31 @@ export function unmerged(
   return `${it} hasn't merged yet. \`pnpm pr\` with the next title waits for it.`;
 }
 
-// Merges the open pull request of `branch` once its checks pass, or says where it stands. Without
-// `gh`, or with no pull request, it does nothing.
-function mergeReady(branch: string): void {
+// Merges the open pull request of `branch` once its checks pass, or returns where it stands, for
+// `gone` to say last. Without `gh`, or with no pull request, it does nothing.
+function mergeReady(branch: string): string | undefined {
   let pr: Pull | undefined;
   try {
     pr = pullFrom(branch);
     if (pr?.state === "OPEN") pr = settledPull(pr.number);
   } catch {
-    return;
+    return undefined;
   }
-  if (pr?.state !== "OPEN") return;
+  if (pr?.state !== "OPEN") return undefined;
   // A draft whose checks passed reads as clean, and GitHub refuses to merge it.
   if (pr.mergeStateStatus === "CLEAN" && !pr.draft) {
     try {
       squashMerge(pr.number);
       console.log(`Merged #${pr.number}, whose checks had passed.`);
-      return;
+      return undefined;
     } catch {
       // A merge GitHub refuses, or one that lost a race, leaves the pull request to auto-merge.
     }
   }
   try {
-    console.log(unmerged(pr, checksOn(pr.headRefOid)));
+    return unmerged(pr, checksOn(pr.headRefOid));
   } catch (error) {
-    console.log(
-      `#${pr.number} hasn't merged yet, and its checks weren't read. ${(error as Error).message}`,
-    );
+    return `#${pr.number} hasn't merged yet, and its checks weren't read. ${(error as Error).message}`;
   }
 }
 
@@ -340,12 +340,16 @@ export function pullMain(dir = "."): string | undefined {
   return kept;
 }
 
+/** The lines `gone` ends with, the one most likely to need doing last. */
+export const ending = (browser: string | undefined, kept: string[], standing?: string): string[] =>
+  [browser, ...kept, standing].filter((line) => line !== undefined);
+
 /** Deletes each local branch that merged, and pulls `main` when it's on it. With `others`, the branch you're on stays, and a
  *  run that deletes nothing prints nothing. */
 export function gone({ others = false } = {}): void {
   for (const line of cleared(clear())) console.log(line);
   const current = output("branch", "--show-current");
-  if (!others && current !== "main") mergeReady(current);
+  const standing = others || current === "main" ? undefined : mergeReady(current);
   const { merged, kept } = mergedIn(".");
   const branches = merged.filter(({ branch }) => !(others && branch === current));
   const leaving = branches.some(({ branch }) => branch === current);
@@ -365,14 +369,12 @@ export function gone({ others = false } = {}): void {
   }
   if (!branches.length && !others) console.log("No merged branches to delete.");
   if (!others) {
-    for (const branch of kept) {
-      console.log(
-        `Kept ${branch}. GitHub deleted its branch, but no merged pull request is known to hold its last commit. See what it holds with \`git log origin/main..${branch}\`. Only once none of that is wanted, \`git branch -D ${branch}\` deletes it.`,
-      );
-    }
     writeOutline();
-    const browser = browserOnMain();
-    if (browser) console.log(browser);
+    const said = kept.map(
+      (branch) =>
+        `Kept ${branch}. GitHub deleted its branch, but no merged pull request is known to hold its last commit. See what it holds with \`git log origin/main..${branch}\`. Only once none of that is wanted, \`git branch -D ${branch}\` deletes it.`,
+    );
+    for (const line of ending(browserOnMain(), said, standing)) console.log(line);
   }
 }
 

@@ -65,6 +65,13 @@ export function temporary(prefix: string): string {
   return dir;
 }
 
+/** Removes a folder `temporary` made, before the process exits, so a later failure keeps nothing of
+ *  it. */
+export function discard(dir: string): void {
+  made.delete(dir);
+  rmSync(dir, { recursive: true, force: true });
+}
+
 /** Keeps a folder `temporary` made once the process exits. */
 export function keep(dir: string): void {
   if (made.has(dir)) made.set(dir, true);
