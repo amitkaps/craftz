@@ -229,24 +229,28 @@ function mergedIn(dir: string): { merged: Gone[]; kept: string[] } {
  */
 const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
+/** The command that runs `pr` again on an open pull request, with its title and label. */
+export function again(pr: Pick<Pull, "title" | "labels">): string {
+  const label = pr.labels.find((name) => LABELS.some((each) => each.name === name));
+  return `\`pnpm pr --title ${quoted(pr.title)}${label ? ` --label ${label}` : ""}\``;
+}
+
 /** What `gone` says of the open pull request on the branch you're on: why it can't merge and what
  *  to run, or only that it hasn't merged yet. */
 export function unmerged(
   pr: Pick<Pull, "number" | "title" | "mergeStateStatus" | "labels">,
   checks: Check[],
 ): string {
-  const label = pr.labels.find((name) => LABELS.some((each) => each.name === name));
-  const again = `\`pnpm pr --title ${quoted(pr.title)}${label ? ` --label ${label}` : ""}\``;
   const it = `#${pr.number}`;
   if (pr.mergeStateStatus === "DIRTY") {
-    return `${it} conflicts with main, so it gets no ci run. Run ${again}, resolve the conflict it stops at, commit, and run it again.`;
+    return `${it} conflicts with main, so it gets no ci run. Run ${again(pr)}, resolve the conflict it stops at, commit, and run it again.`;
   }
   const failed = failedCheck(checks);
   if (failed) {
-    return `${failed.name ?? "A check"} failed on ${it}. Fix it, then run ${again}.`;
+    return `${failed.name ?? "A check"} failed on ${it}. Fix it, then run ${again(pr)}.`;
   }
   if (pr.mergeStateStatus === "BEHIND") {
-    return `${it} is behind main, so it can't merge. Run ${again}.`;
+    return `${it} is behind main, so it can't merge. Run ${again(pr)}.`;
   }
   return `${it} hasn't merged yet. \`pnpm pr\` with the next title waits for it.`;
 }

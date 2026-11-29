@@ -16,6 +16,7 @@ Every repository makes the same choices, like its toolchain, versions, workflows
 | [`craftz deploy`](docs/usage.md#deploy) | deploys a site the way its Worker config says |
 | [`craftz pr`](docs/usage.md#pr) | opens a pull request that merges itself once CI passes |
 | [`craftz gone`](docs/usage.md#gone) | deletes the local branches that merged |
+| [`craftz wait`](docs/usage.md#wait) | watches a pull request until it merges, or says why it can't |
 | [`craftz clear`](docs/usage.md#clear) | removes the temporary folders a run left |
 | [`craftz release`](docs/usage.md#release) | opens the pull request that releases a package |
 | [`craftz deps`](docs/usage.md#deps) | says what the install holds, and which dependency brings it |

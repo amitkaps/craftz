@@ -18,6 +18,18 @@
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pnpm --reporter=silent craftz wait --hook",
+            "asyncRewake": true,
+            "timeout": 1800
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Bash",
