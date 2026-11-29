@@ -4,20 +4,26 @@
  * Holds `craftz pr` and `craftz gone` to what they read from git and the notes config, without
  * running git. The fix that moves a repository onto them is tested too, since it deletes files.
  * Writing the outline runs in a new repository, once with prose installed and once without.
+ *
+ * The tests that delete branches find a `gh` that fails first on their `PATH`. The real one asked
+ * GitHub about a repository that doesn't exist, and a test timed out waiting.
  */
 import { tmp } from "./temp.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import {
   catchUp as catchUpCheckout,
   goneIn,
+  heldBy,
+  tipsIn,
   keptBecause,
   pullMain,
   unmerged,
   writeOutline,
+  type Tip,
 } from "../src/gone.ts";
 import { joined } from "../src/args.ts";
 import {
@@ -86,9 +92,13 @@ test("a branch is named after the title, at most 48 characters", () => {
   expect(branchOf("a ".repeat(30))).toBe("a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a");
 });
 
-test("branches whose upstream is gone are deleted, with their worktrees", () => {
-  const refs = "main\t\t/repo\nmerged\t[gone]\t\nahead\t[ahead 1]\t\nold\t[gone]\t/repo moved";
-  expect(goneIn(refs)).toEqual([{ branch: "merged" }, { branch: "old", worktree: "/repo moved" }]);
+test("a branch whose upstream is gone says which, and that alone doesn't make it merged", () => {
+  const refs = "gone\t[gone]\t/repo moved\ta1\tclaude/gone\nahead\t[ahead 1]\t\tb1\tahead";
+  expect(tipsIn(refs)).toEqual([
+    { branch: "gone", worktree: "/repo moved", commit: "a1", goneFrom: "claude/gone" },
+    { branch: "ahead", worktree: "", commit: "b1" },
+  ]);
+  expect(goneIn(tipsIn(refs), () => false)).toEqual([]);
 });
 
 test("a branch whose last commit merged is deleted, with or without an upstream", () => {
@@ -98,9 +108,14 @@ test("a branch whose last commit merged is deleted, with or without an upstream"
     "checkout\t\t\tb1",
     "squashed\t[ahead 3]\t\tc1",
     "after\t[ahead 1]\t\tc2",
+    "old\t\t/repo moved\tb1",
   ].join("\n");
-  const merged = (commit: string) => ["m1", "b1", "c1"].includes(commit);
-  expect(goneIn(refs, merged)).toEqual([{ branch: "checkout" }, { branch: "squashed" }]);
+  const merged = ({ commit }: Tip) => ["m1", "b1", "c1"].includes(commit);
+  expect(goneIn(tipsIn(refs), merged)).toEqual([
+    { branch: "checkout" },
+    { branch: "squashed" },
+    { branch: "old", worktree: "/repo moved" },
+  ]);
 });
 
 test("the outline is written only where prose is installed", () => {
@@ -516,9 +531,19 @@ test("a branch GitHub has no copy of catches up on main alone", () => {
   expect(catchUp(dir, "change")).toEqual({ merged: ["origin/main"] });
 });
 
+// Puts a `gh` that fails ahead of any other, until the test ends.
+function noGitHub(): void {
+  const bin = tmp("craftz-gh-");
+  writeFileSync(join(bin, "gh"), "#!/bin/sh\nexit 1\n");
+  chmodSync(join(bin, "gh"), 0o755);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  onTestFinished(() => void vi.unstubAllEnvs());
+}
+
 // A new branch has nothing `main` lacks, so it looked merged, and an agent's worktree was removed
 // before it had written anything.
 test("a new branch in another worktree is kept, and one checked out nowhere is deleted", () => {
+  noGitHub();
   const { dir } = branchBehindMain();
   git(dir, "switch", "--quiet", "main");
   const other = join(dir, "..", "other");
@@ -527,4 +552,44 @@ test("a new branch in another worktree is kept, and one checked out nowhere is d
   expect(existsSync(join(other, "a.txt"))).toBe(true);
   const branches = git(dir, "for-each-ref", "--format=%(refname:short)", "refs/heads");
   expect(branches.split("\n")).toEqual(["fresh", "main"]);
+});
+
+// GitHub deletes a branch once its pull request merges, and that alone once counted as merged, so
+// `gone` deleted commits made since.
+test("gone keeps a branch with commits of its own after GitHub deleted it", () => {
+  noGitHub();
+  const { dir } = branchBehindMain();
+  git(dir, "push", "--quiet", "--set-upstream", "origin", "change");
+  git(dir, "push", "--quiet", "origin", "--delete", "change");
+  commit(dir, "c.txt");
+  const kept = git(dir, "rev-parse", "HEAD");
+  const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  const said = execFileSync(process.execPath, [cli, "gone"], { cwd: dir, encoding: "utf8" });
+  expect(said).toContain("Kept change.");
+  expect(git(dir, "rev-parse", "change")).toBe(kept);
+});
+
+test("a merged pull request holds its branch's commits, and none made since", () => {
+  const { dir, head } = branchMerged();
+  const merged = [{ number: 1, ref: "change", head }];
+  const tip = (commit: string, goneFrom?: string): Tip => ({
+    branch: "change",
+    worktree: "",
+    commit,
+    ...(goneFrom && { goneFrom }),
+  });
+  expect(heldBy(merged, tip(head), dir)).toBe(true);
+  // GitHub's "Update branch" puts a commit on the pull request that the checkout never had.
+  commit(dir, "c.txt");
+  const later = git(dir, "rev-parse", "HEAD");
+  git(dir, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/1/head");
+  git(dir, "reset", "--quiet", "--hard", head);
+  const updated = [{ number: 1, ref: "change", head: later }];
+  expect(heldBy(updated, tip(head, "change"), dir)).toBe(true);
+  expect(heldBy(updated, tip(head, "another"), dir)).toBe(false);
+  expect(heldBy(updated, tip(head), dir)).toBe(false);
+  expect(heldBy(merged, tip(later, "change"), dir)).toBe(false);
+  // A branch started over on `main` is `main`'s to decide, so a new one in a worktree stays.
+  const start = git(dir, "rev-parse", "origin/main");
+  expect(heldBy(updated, tip(start, "change"), dir)).toBe(false);
 });

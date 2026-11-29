@@ -7,15 +7,20 @@
  *
  * A branch merged when any of these holds:
  *
- * - **Its branch on GitHub is gone.** GitHub deletes a branch once its pull request merges.
  * - **Its last commit is a merged pull request's last commit.** That catches a branch GitHub kept,
  *   and one that never tracked GitHub's, like `gh pr checkout`'s or one fetched by hand.
  * - **Its last commit is on `main`,** and no other worktree has it checked out. It has nothing
  *   `main` lacks. A branch that's new looks the same, and in another worktree someone may be about
  *   to work on it, like a second agent.
+ * - **Its branch on GitHub is gone, and a pull request that merged from it holds its last commit.**
+ *   That catches a checkout left behind its pull request, as the "Update branch" button leaves it.
  *
- * The last two compare commits, so a branch with a commit made after its merge is kept. The
- * merged pull requests come from `gh`, and without it only the other two count.
+ * All three compare commits, so a branch with a commit made after its merge is kept. GitHub
+ * deleting a branch isn't enough. It once was, and `gone` deleted commits that were nowhere else.
+ * `gone` says which branch it keeps, and the command that deletes it.
+ *
+ * The 100 pull requests closed most recently come from `gh`, and without it only `main` counts.
+ * So a squash-merged branch stays, since keeping one costs less than losing a commit.
  *
  * The branch you're on may have a pull request that's ready but not yet merged, since GitHub's
  * auto-merge can take minutes after the checks pass. So when its checks passed on an up-to-date
@@ -106,60 +111,106 @@ export interface Gone {
   worktree?: string;
 }
 
-/** The branches in `git for-each-ref`'s tab-separated lines, as branch, upstream track,
- *  worktree and last commit, that merged: their upstream is gone, or `merged` says their last
- *  commit is, given the worktree that has them. `main` never is. */
-export const goneIn = (
-  refs: string,
-  merged: (commit: string, worktree: string) => boolean = () => false,
-): Gone[] =>
+/** A local branch, with the worktree that has it, or none, and its last commit. `goneFrom` names
+ *  the branch on GitHub it tracked, once that's gone. */
+export interface Tip {
+  branch: string;
+  worktree: string;
+  commit: string;
+  goneFrom?: string;
+}
+
+/** The branches but `main` in `git for-each-ref`'s tab-separated lines, as branch, upstream
+ *  track, worktree, last commit and the upstream's name on its remote. */
+export const tipsIn = (refs: string): Tip[] =>
   refs
     .split("\n")
     .map((line) => line.split("\t"))
-    .filter(([branch, track, worktree = "", commit = ""]) => {
-      return branch && branch !== "main" && (track === "[gone]" || merged(commit, worktree));
-    })
-    .map(([branch = "", , worktree]) => (worktree ? { branch, worktree } : { branch }));
+    .filter(([branch]) => branch && branch !== "main")
+    .map(([branch = "", track, worktree = "", commit = "", upstream]) => ({
+      branch,
+      worktree,
+      commit,
+      ...(track === "[gone]" && upstream && { goneFrom: upstream }),
+    }));
 
-// The last commits of the 100 pull requests closed most recently that merged, or none without `gh`.
-function mergedHeads(dir = "."): Set<string> {
+/** The branches that `merged` says merged, each with its worktree if it has one. */
+export const goneIn = (tips: Tip[], merged: (tip: Tip) => boolean): Gone[] =>
+  tips.filter(merged).map(({ branch, worktree }) => (worktree ? { branch, worktree } : { branch }));
+
+/** A pull request that merged, with its branch's name on GitHub and its last commit. */
+export interface Merged {
+  number: number;
+  ref: string;
+  head: string;
+}
+
+// The pull requests that merged among the 100 closed most recently, or none without `gh`.
+function mergedPulls(dir = "."): Merged[] {
   try {
-    const closed = api<{ merged_at: string | null; head: { sha: string } }[]>(
+    const closed = api<
+      { number: number; merged_at: string | null; head: { ref: string; sha: string } }[]
+    >(
       "GET",
       "repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100",
       undefined,
       { cwd: dir },
     );
-    return new Set(closed.filter((pr) => pr.merged_at).map((pr) => pr.head.sha));
+    return closed
+      .filter((pr) => pr.merged_at)
+      .map(({ number, head }) => ({ number, ref: head.ref, head: head.sha }));
   } catch {
-    return new Set();
+    return [];
   }
 }
 
-const onMain = (commit: string, dir = "."): boolean => {
+const isAncestor = (commit: string, of: string, dir: string): boolean => {
   try {
-    outputIn(dir, "merge-base", "--is-ancestor", commit, "origin/main");
+    outputIn(dir, "merge-base", "--is-ancestor", commit, of);
     return true;
   } catch {
     return false;
   }
 };
 
-// The branches in `dir` that merged, after a fetch.
-function mergedIn(dir: string): Gone[] {
+/** Whether a pull request in `merged` holds all of `tip`'s work. Its last commit is that pull
+ *  request's, or its branch on GitHub is gone and a pull request from there has the commit. A
+ *  commit `main` has is left to `main`'s rule. */
+export function heldBy(merged: Merged[], tip: Tip, dir = "."): boolean {
+  if (merged.some(({ head }) => head === tip.commit)) return true;
+  if (!tip.goneFrom || isAncestor(tip.commit, "origin/main", dir)) return false;
+  return merged
+    .filter(({ ref }) => ref === tip.goneFrom)
+    .some(({ number, head }) => {
+      // GitHub keeps a pull request's commits here after its branch is deleted.
+      outputIn(dir, "fetch", "--quiet", "origin", `refs/pull/${number}/head`);
+      return isAncestor(tip.commit, head, dir);
+    });
+}
+
+// The branches in `dir` that merged, after a fetch, and those kept though GitHub deleted theirs.
+function mergedIn(dir: string): { merged: Gone[]; kept: string[] } {
   outputIn(dir, "fetch", "--quiet", "--prune");
-  const heads = mergedHeads(dir);
+  const pulls = mergedPulls(dir);
   const here = outputIn(dir, "rev-parse", "--show-toplevel");
-  return goneIn(
+  const tips = tipsIn(
     outputIn(
       dir,
       "for-each-ref",
-      "--format=%(refname:short)%09%(upstream:track)%09%(worktreepath)%09%(objectname)",
+      "--format=%(refname:short)%09%(upstream:track)%09%(worktreepath)%09%(objectname)%09%(upstream:lstrip=3)",
       "refs/heads",
     ),
-    (commit, worktree) =>
-      heads.has(commit) || ((!worktree || worktree === here) && onMain(commit, dir)),
   );
+  const onMain = ({ commit }: Tip): boolean => isAncestor(commit, "origin/main", dir);
+  const merged = goneIn(
+    tips,
+    (tip) => heldBy(pulls, tip, dir) || ((!tip.worktree || tip.worktree === here) && onMain(tip)),
+  );
+  const kept = tips
+    .filter((tip) => tip.goneFrom && !onMain(tip))
+    .map(({ branch }) => branch)
+    .filter((branch) => !merged.some((each) => each.branch === branch));
+  return { merged, kept };
 }
 
 /** @prose
@@ -270,7 +321,8 @@ export function gone({ others = false } = {}): void {
   for (const line of cleared(clear())) console.log(line);
   const current = output("branch", "--show-current");
   if (!others && current !== "main") mergeReady(current);
-  const branches = mergedIn(".").filter(({ branch }) => !(others && branch === current));
+  const { merged, kept } = mergedIn(".");
+  const branches = merged.filter(({ branch }) => !(others && branch === current));
   const leaving = branches.some(({ branch }) => branch === current);
   if (leaving) run("switch", "--quiet", "main");
   if (leaving || (!others && current === "main")) pullMain();
@@ -288,6 +340,11 @@ export function gone({ others = false } = {}): void {
   }
   if (!branches.length && !others) console.log("No merged branches to delete.");
   if (!others) {
+    for (const branch of kept) {
+      console.log(
+        `Kept ${branch}. GitHub deleted its branch, but no merged pull request is known to hold its last commit. \`git branch -D ${branch}\` deletes it.`,
+      );
+    }
     writeOutline();
     const browser = browserOnMain();
     if (browser) console.log(browser);
@@ -307,7 +364,7 @@ export function keptBecause(changes: string, current: string, merged: Gone[]): s
 /** Brings the checkout in `dir` to `main`, pulled, with its merged branches deleted, unless
  *  `keptBecause` keeps it. Says what it did, in a few words. */
 export function catchUp(dir: string): string {
-  const merged = mergedIn(dir);
+  const { merged } = mergedIn(dir);
   const current = outputIn(dir, "branch", "--show-current");
   const kept = keptBecause(outputIn(dir, "status", "--porcelain"), current, merged);
   if (kept) return kept;
