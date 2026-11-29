@@ -62,6 +62,17 @@ test.each([
   expect(outcome.kind === "needs" && outcome.words).toContain("the-change");
 });
 
+// The next change may be in the tree, uncommitted, and `pr` commits all of it.
+test.each([
+  pull({ mergeStateStatus: "DIRTY" }),
+  pull({ checks: failed }),
+  pull({ mergeStateStatus: "CLEAN", autoMerge: false }),
+])("a wake that says to change the branch says to set new work aside first", async (state) => {
+  const outcome = await watch(pull(), github(state));
+  const words = outcome.kind === "needs" ? outcome.words : "";
+  expect(words).toContain("git stash --include-untracked");
+});
+
 // A pull request reads as behind its own merge for a moment, and one being merged by hand as ready.
 test("one reading of behind, or of ready with auto-merge off, wakes nobody", async () => {
   const it = github(
@@ -109,16 +120,30 @@ test("a watch stops after 25 minutes of waiting", async () => {
   expect(it.now()).toBe(25 * 60_000);
 });
 
-test("a call to GitHub that fails ends the watch with its message", async () => {
+// A GitHub whose reads fail where `reads` has no state, and then answer as the last one does.
+function flaky(...reads: (Watched | undefined)[]): Github {
   const it = github(pull());
-  const outcome = await watch(pull(), {
+  let at = 0;
+  return {
     ...it,
     read: () => {
-      throw new Error("GET pulls/7 failed: HTTP 502");
+      const state = reads[Math.min(at++, reads.length - 1)];
+      if (!state) throw new Error("GET pulls/7 failed: HTTP 502");
+      return state;
     },
-  });
+  };
+}
+
+// A watch asks GitHub a few hundred times, so one failed call is likely and says nothing.
+test("a failed call to GitHub is asked again, unless it fails three times in a row", async () => {
+  const merged = pull({ state: "MERGED" });
+  const twice = [undefined, undefined, pull()];
+  expect(await watch(pull(), flaky(...twice, ...twice, merged))).toMatchObject({ kind: "merged" });
+  const it = flaky(undefined);
+  const outcome = await watch(pull(), it);
   expect(outcome).toMatchObject({ kind: "needs", what: "error" });
   expect(outcome.kind === "needs" && outcome.words).toContain("HTTP 502");
+  expect(it.now()).toBe(30_000);
 });
 
 test("one process watches a pull request, and a watcher that has gone is replaced", () => {

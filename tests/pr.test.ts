@@ -211,6 +211,7 @@ test("a merge says what CI took, the runs a fall behind added, and the wait afte
   });
   const pr = {
     state: "MERGED",
+    draft: false,
     mergeStateStatus: "UNKNOWN",
     mergedAt: "2026-10-24T12:13:00Z",
     statusCheckRollup: [
@@ -232,7 +233,7 @@ const ran = (conclusion: string, startedAt = "2026-11-29T10:00:00Z") => ({
 
 test("the wait stops on a conflict or a failed check, and acts on a pull request that can move", () => {
   const next = (mergeStateStatus: string, checks = [ran("SUCCESS")], state = "OPEN") =>
-    nextOf({ state, mergeStateStatus, statusCheckRollup: checks });
+    nextOf({ state, mergeStateStatus, statusCheckRollup: checks, draft: false });
   expect(next("DIRTY")).toBe("conflict");
   expect(next("BEHIND", [ran("FAILURE")])).toBe("update");
   expect(next("CLEAN")).toBe("merge");
@@ -242,20 +243,62 @@ test("the wait stops on a conflict or a failed check, and acts on a pull request
   expect(next("DIRTY", [], "CLOSED")).toBe("closed");
 });
 
+// GitHub reports a draft whose checks passed as clean, and refuses to merge it, so a wait that
+// tried never ended.
+test("the wait stops at a draft, since nothing merges one", () => {
+  const next = (mergeStateStatus: string, checks = [ran("SUCCESS")], state = "OPEN") =>
+    nextOf({ state, mergeStateStatus, statusCheckRollup: checks, draft: true });
+  for (const status of ["CLEAN", "BEHIND", "BLOCKED", "UNKNOWN"])
+    expect(next(status)).toBe("draft");
+  expect(next("DIRTY")).toBe("conflict");
+  expect(next("BEHIND", [ran("FAILURE")])).toEqual({ failed: "ci" });
+  expect(next("UNKNOWN", [], "MERGED")).toBe("merged");
+});
+
 test("gone says why the branch's pull request can't merge, and what to run", () => {
-  const said = (mergeStateStatus: string, checks = [ran("SUCCESS")], labels: string[] = []) =>
-    unmerged({ number: 7, title: "Keep Ann's branch", mergeStateStatus, labels }, checks);
+  const said = (
+    mergeStateStatus: string,
+    checks = [ran("SUCCESS")],
+    labels: string[] = [],
+    draft = false,
+  ) =>
+    unmerged(
+      {
+        number: 7,
+        title: "Keep Ann's branch",
+        headRefName: "keep",
+        mergeStateStatus,
+        labels,
+        draft,
+      },
+      checks,
+    );
   const run = "`pnpm pr --title 'Keep Ann'\\''s branch'`";
+  // The next change may be in the tree, uncommitted, and `pr` commits all of it.
+  const aside =
+    "If you've started the next change, first set it aside with `git stash --include-untracked`, and bring it back with `git stash pop` after.";
   expect(said("DIRTY")).toBe(
-    `#7 conflicts with main, so it gets no ci run. Run ${run}, resolve the conflict it stops at, commit, and run it again.`,
+    `#7 conflicts with main, so it gets no ci run. ${aside} Run ${run}, resolve the conflict it stops at, commit, and run it again.`,
   );
-  expect(said("BEHIND", [ran("FAILURE")])).toBe(`ci failed on #7. Fix it, then run ${run}.`);
-  expect(said("BEHIND")).toBe(`#7 is behind main, so it can't merge. Run ${run}.`);
+  expect(said("BEHIND", [ran("FAILURE")])).toBe(
+    `ci failed on #7. ${aside} Fix it, then run ${run}.`,
+  );
+  expect(said("BEHIND")).toBe(`#7 is behind main, so it can't merge. ${aside} Run ${run}.`);
   expect(said("BLOCKED", [])).toBe(
     "#7 hasn't merged yet. `pnpm pr` with the next title waits for it.",
   );
   // A package's `pr` stops without a label, so the command carries the pull request's own.
   expect(said("BEHIND", [], ["stale", "fixed"])).toContain("branch' --label fixed`");
+  // `pr` turns auto-merge on, which a draft is held back from, so a draft is never told to run it.
+  expect(said("CLEAN", [ran("SUCCESS")], [], true)).toBe(
+    "#7 is a draft, so nothing merges it. If it should merge, mark it ready for review, as `gh pr ready 7` does. Someone may be holding it.",
+  );
+  expect(said("DIRTY", [], [], true)).toBe(
+    `#7 is a draft, and it conflicts with main. ${aside} Merge main in, resolve the conflict, and push to keep.`,
+  );
+  expect(said("BEHIND", [ran("FAILURE")], [], true)).toBe(
+    `#7 is a draft, and ci failed on it. ${aside} Fix it and push to keep.`,
+  );
 });
 
 test("a change goes into the open pull request with its exact title", () => {
@@ -583,6 +626,8 @@ test("gone keeps a branch with commits of its own after GitHub deleted it", () =
   vi.stubEnv("TMPDIR", tmp("craftz-own-"));
   const said = execFileSync(process.execPath, [cli, "gone"], { cwd: dir, encoding: "utf8" });
   expect(said).toContain("Kept change.");
+  // Deleting it may lose the only copy, so what it holds is shown before how to delete it.
+  expect(said).toMatch(/git log origin\/main\.\.change.*git branch -D change/);
   expect(git(dir, "rev-parse", "change")).toBe(kept);
 });
 

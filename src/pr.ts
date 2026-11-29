@@ -32,7 +32,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { type Parsed } from "./args.ts";
-import { gone, pullMain, step, writeOutline } from "./gone.ts";
+import { gone, pullMain, step, unmerged, writeOutline } from "./gone.ts";
 import {
   type Check,
   addLabel,
@@ -439,6 +439,10 @@ function mainElsewhere(): string | undefined {
  * a new run that cancels the old one. It stops at a conflict with `main` too. GitHub runs no `ci`
  * on a conflicted pull request, so one whose last checks passed would be waited on for good.
  *
+ * It stops at a draft too. GitHub reports one whose checks passed as ready and refuses to merge
+ * it, so a wait that kept trying never ended. What it says when it stops is what
+ * [`gone`](gone.ts#your-pull-request) says.
+ *
  * A pull request that falls behind `main`, because another merged first, has its branch updated,
  * so CI runs again on what it would merge, and it says so, since that's why the wait is longer.
  * `main` requires a branch that's up to date, and auto-merge doesn't update one.
@@ -460,6 +464,7 @@ export type State = {
   mergeStateStatus: string;
   mergedAt?: string;
   statusCheckRollup: Check[];
+  draft: boolean;
 };
 
 /** What the wait does next about a pull request. `ask` is to ask GitHub again. */
@@ -469,18 +474,22 @@ export type Next =
   | "update"
   | "merge"
   | "conflict"
+  | "draft"
   | "ask"
   | { failed: string };
 
 export function nextOf(pr: State): Next {
   if (pr.state === "MERGED") return "merged";
   if (pr.state === "CLOSED") return "closed";
-  if (pr.mergeStateStatus === "BEHIND") return "update";
-  if (pr.mergeStateStatus === "CLEAN") return "merge";
   // GitHub runs no `ci` on a conflicted pull request, so there's nothing to wait for.
   if (pr.mergeStateStatus === "DIRTY") return "conflict";
+  if (!pr.draft) {
+    if (pr.mergeStateStatus === "BEHIND") return "update";
+    if (pr.mergeStateStatus === "CLEAN") return "merge";
+  }
   const failed = failedCheck(pr.statusCheckRollup);
-  return failed ? { failed: failed.name ?? "A check" } : "ask";
+  if (failed) return { failed: failed.name ?? "A check" };
+  return pr.draft ? "draft" : "ask";
 }
 
 /** How long a span of time took, in seconds, minutes and seconds, or hours and minutes. */
@@ -516,18 +525,10 @@ async function landed(number: number, url: string): Promise<string> {
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 10_000));
     const now = pullNumber(number);
-    const pr: State = {
-      state: now.state,
-      mergeStateStatus: now.mergeStateStatus,
-      ...(now.mergedAt ? { mergedAt: now.mergedAt } : {}),
-      statusCheckRollup: checksOn(now.headRefOid),
-    };
+    const pr = { ...now, statusCheckRollup: checksOn(now.headRefOid) };
     const next = nextOf(pr);
     if (next === "merged") return timingOf(pr, updates);
     if (next === "closed") fail(`${url} was closed without merging.`);
-    if (next === "conflict") {
-      fail(`${url} conflicts with main. Run pnpm pr with its title, and resolve what it stops at.`);
-    }
     if (next === "update") {
       try {
         updateBranch(number);
@@ -544,7 +545,10 @@ async function landed(number: number, url: string): Promise<string> {
       } catch {
         // A merge that lost a race only means asking again.
       }
-    } else if (next !== "ask") fail(`${next.failed} failed on ${url}.`);
+    } else if (next !== "ask") {
+      // A conflict, a failed check or a draft, none of which clears by waiting.
+      fail(`${url}: ${unmerged(pr, pr.statusCheckRollup)}`);
+    }
   }
 }
 
