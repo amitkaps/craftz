@@ -146,9 +146,9 @@ const shortName = (label: string): string => label.split(/[\s:]/)[0]!.toLowerCas
 export const partNames = (markdown?: string): string[] => parts(markdown).map(shortName);
 
 /** One part of the rules, as `craftz rules <part>` prints it, or one section under a part, named
- *  by its heading's id, like `holds`. The page's opening comes first, since it says what's a
- *  repository's own, and `Practice` after, since it holds for any work. `undefined` when no part
- *  or section has that name. */
+ *  by its heading's id, like `holds`. It comes first, since an agent may read only the top. The
+ *  page's opening follows, which says what's a repository's own, then `Practice`, since it holds
+ *  for any work. `undefined` when no part or section has that name. */
 export function printedPart(name: string, markdown = doc(), site = SITE): string | undefined {
   const tree = parse(markdown);
   const all = headings(tree).filter((h) => h.depth > 1);
@@ -166,8 +166,9 @@ export function printedPart(name: string, markdown = doc(), site = SITE): string
   if (!found) return undefined;
   const opening = parts[0] ? markdown.slice(0, tree.start(parts[0].node)) : "";
   const practice = parts.find((h) => h.label === "Practice");
-  const sections = practice && practice !== found ? [found, practice] : [found];
-  return printed(opening + sections.map(slice).join("\n"), site);
+  const after = practice && practice !== found ? slice(practice) : "";
+  const sections = [slice(found), opening, after].map((it) => it.trimEnd()).filter(Boolean);
+  return printed(`${sections.join("\n\n")}\n`, site);
 }
 
 /** The usage doc's section under a third-level heading, as a script's help, for a script of a

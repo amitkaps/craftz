@@ -73,20 +73,35 @@ test("a part is read by its first word, with Practice after it", () => {
   const doc = "## Scripts\n\nA [link](x.md).\n\n### Sub\n\n## Holds\n\nH\n\n## Practice\n\nP\n";
   const site = "https://example.com/rules.md";
   expect(printedPart("scripts", doc, site)).toBe(
-    "## Scripts\n\nA [link](https://example.com/x.md).\n\n### Sub\n\n\n## Practice\n\nP\n",
+    "## Scripts\n\nA [link](https://example.com/x.md).\n\n### Sub\n\n## Practice\n\nP\n",
   );
   expect(printedPart("PRACTICE", doc, site)).toBe("## Practice\n\nP\n");
   expect(printedPart("nope", doc, site)).toBeUndefined();
 });
 
-test("a part prints the page's opening first, and a section is read by its heading's id", () => {
+test("a part prints before the page's opening, and a section is read by its heading's id", () => {
   const doc =
     "# Rules\n\nOpening.\n\n## Tools\n\nT\n\n### Holds\n\nH\n\n### Next\n\nN\n\n## Practice\n\nP\n";
   const site = "https://example.com/rules.md";
-  expect(printedPart("tools", doc, site)).toMatch(/^# Rules\n\nOpening\.\n\n## Tools/);
-  expect(printedPart("holds", doc, site)).toBe(
-    "# Rules\n\nOpening.\n\n### Holds\n\nH\n\n\n## Practice\n\nP\n",
+  expect(printedPart("tools", doc, site)).toMatch(
+    /^## Tools\n[^]*\n# Rules\n\nOpening\.\n\n## Practice/,
   );
+  expect(printedPart("holds", doc, site)).toBe(
+    "### Holds\n\nH\n\n# Rules\n\nOpening.\n\n## Practice\n\nP\n",
+  );
+});
+
+// An agent often reads only the top of a part, so what sits above its first rule goes unpaid for.
+test("a part reaches its first rule within 80 words", () => {
+  const ruled = partNames().filter((name) => name !== "practice");
+  const late = ruled.flatMap((name) => {
+    const text = printedPart(name) ?? "";
+    const firsts = stated().map(({ id }) => text.indexOf(`\n- \`${id}\`:`));
+    const first = Math.min(...firsts.filter((at) => at >= 0));
+    const words = text.slice(0, first).split(/\s+/).filter(Boolean).length;
+    return words > 80 ? [`${name}: ${words}`] : [];
+  });
+  expect(late).toEqual([]);
 });
 
 test("a printed rule's id span reads as its id", () => {

@@ -367,7 +367,7 @@ export function quietly(
  * # Catching up
  *
  * Before `verify`, `pr` merges what GitHub has and the branch lacks, from `main` and from the pull
- * request's own copy there. The rule is [`pr` merges `main` first](../docs/rules.md#github).
+ * request's own copy there. [Its usage](../docs/usage.md#pr) says what a run does.
  *
  * - **`main`.** A conflict, or a test the merge breaks, shows up here and not on GitHub after the
  *   pull request opens. There it costs another push, another `ci` run and a second `verify`.

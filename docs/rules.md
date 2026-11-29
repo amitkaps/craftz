@@ -179,6 +179,22 @@ Hold for what a tool can't do, never for a preference. A hold whose rule stops d
 
 Every repository uses these names, so a script means the same everywhere. Run them with `pnpm run …` in anything automated.
 
+- [`scripts-required`]{#scripts-required}: `check`, `fix`, `verify` and `prose` are in every repository, `dev` and `build` in every site and package, and `ship` in every site. A tool's `verify` runs `check` and `test`. `test` is there when there are tests.
+- [`scripts-check`]{#scripts-check}: on Vite+, `check` runs `vp check`, then `pnpm prose check` and `pnpm craftz check`, and only reads. A framework adds steps around `vp check`, like SvelteKit's `svelte-kit sync` before and `svelte-check` after. The fix adds a missing step at the end.
+- [`scripts-fix`]{#scripts-fix}: on Vite+, `fix` is exactly `vp check --fix`.
+- [`scripts-one-checker`]{#scripts-one-checker}: on Vite+, there are no `lint` or `fmt` scripts, and a framework adds no second formatter or linter. `check` and `fix` cover both.
+- [`scripts-verify`]{#scripts-verify}: on Vite+, `verify` is exactly `vp run --log grouped all`. `all` is a task in `vite.config.ts` that depends on `check`, and on `tested`, `built` and `site` where there are any, and they run side by side. Only `tested` and `built` are cached. To add a step, name its script in `all`'s `dependsOn`. A step that needs another first is a task named for its place, since a task can't share a script's name, with `dependsOn: ["built"]` or `["tested"]`. The fix writes the shared tasks and their caches.
+- [`scripts-prose`]{#scripts-prose}: `prose` is exactly `prose`, so `pnpm prose build` works, and `outline` is exactly `prose outline`.
+- [`scripts-preview`]{#scripts-preview}: a site's `preview` is the reference's, and a SvelteKit site's starts with [`scripts-sveltekit`](#scripts-sveltekit)'s variable. A package has none.
+- [`scripts-pr`]{#scripts-pr}: `pr` is `craftz pr`, with no `scripts/pr.ts`. `pnpm pr --help` says what it does.
+- [`scripts-gone`]{#scripts-gone}: `gone` is `craftz gone`, with no `scripts/gone.ts`. It deletes each local branch that merged.
+- [`scripts-craftz`]{#scripts-craftz}: `craftz` is exactly `craftz`, so `pnpm craftz rules` works.
+- [`scripts-ship`]{#scripts-ship}: a site's `ship` is `craftz deploy`, and the Worker's deploy command is `pnpm run ship`, so how a site deploys moves with craftz.
+- [`scripts-sveltekit`]{#scripts-sveltekit}: a SvelteKit repository's `build` and `preview` start with `SVELTEKIT_OUT_DIR=.svelte-kit/build`, and its `test` with `SVELTEKIT_OUT_DIR=.svelte-kit/test`. Its `vite.config.ts` sets `outDir` to `process.env.SVELTEKIT_OUT_DIR ?? ".svelte-kit"`. Each then writes its own types. SvelteKit 3 still writes one `node_modules/$app/tsconfig.json` for all of them, naming the task's folder in `rootDirs`. So `sveltekit()`'s `typescript.config` sets `compilerOptions.rootDirs` to `["../..", "../../.svelte-kit/types"]`, and `prepare` runs `svelte-kit sync`. Every task then generates the file install wrote, none writes it again, and `build`, `test` and `check` run side by side. SvelteKit marks the option deprecated, so a comment above it disables `typescript/no-deprecated`. The fix prefixes the scripts, adds the sync to `prepare` and adds the option where `typescript` is unset. `outDir` is changed by hand.
+- [`scripts-pnpm-names`]{#scripts-pnpm-names}: no script is named `deploy`, `publish`, `audit`, `ci`, `pipeline` or `pack`, since `pnpm <name>` runs pnpm's own command instead.
+
+What each name does:
+
 | Script | Does |
 | --- | --- |
 | `dev` | the dev server, or `vp pack --watch` for a package |
@@ -195,20 +211,6 @@ Every repository uses these names, so a script means the same everywhere. Run th
 | `pr` | opens a pull request that merges itself once CI passes |
 | `gone` | deletes the local branches that merged |
 | `craftz` | runs craftz, so `pnpm craftz rules` works |
-
-- [`scripts-required`]{#scripts-required}: `check`, `fix`, `verify` and `prose` are in every repository, `dev` and `build` in every site and package, and `ship` in every site. A tool's `verify` runs `check` and `test`. `test` is there when there are tests.
-- [`scripts-check`]{#scripts-check}: on Vite+, `check` runs `vp check`, then `pnpm prose check` and `pnpm craftz check`, and only reads. A framework adds steps around `vp check`, like SvelteKit's `svelte-kit sync` before and `svelte-check` after. The fix adds a missing step at the end.
-- [`scripts-fix`]{#scripts-fix}: on Vite+, `fix` is exactly `vp check --fix`.
-- [`scripts-one-checker`]{#scripts-one-checker}: on Vite+, there are no `lint` or `fmt` scripts, and a framework adds no second formatter or linter. `check` and `fix` cover both.
-- [`scripts-verify`]{#scripts-verify}: on Vite+, `verify` is exactly `vp run --log grouped all`. `all` is a task in `vite.config.ts` that depends on `check`, and on `tested`, `built` and `site` where there are any, and they run side by side. Only `tested` and `built` are cached. To add a step, name its script in `all`'s `dependsOn`. A step that needs another first is a task named for its place, since a task can't share a script's name, with `dependsOn: ["built"]` or `["tested"]`. The fix writes the shared tasks and their caches.
-- [`scripts-prose`]{#scripts-prose}: `prose` is exactly `prose`, so `pnpm prose build` works, and `outline` is exactly `prose outline`.
-- [`scripts-preview`]{#scripts-preview}: a site's `preview` is the reference's, and a SvelteKit site's starts with [`scripts-sveltekit`](#scripts-sveltekit)'s variable. A package has none.
-- [`scripts-pr`]{#scripts-pr}: `pr` is `craftz pr`, with no `scripts/pr.ts`. `pnpm pr --help` says what it does.
-- [`scripts-gone`]{#scripts-gone}: `gone` is `craftz gone`, with no `scripts/gone.ts`. It deletes each local branch that merged.
-- [`scripts-craftz`]{#scripts-craftz}: `craftz` is exactly `craftz`, so `pnpm craftz rules` works.
-- [`scripts-ship`]{#scripts-ship}: a site's `ship` is `craftz deploy`, and the Worker's deploy command is `pnpm run ship`, so how a site deploys moves with craftz.
-- [`scripts-sveltekit`]{#scripts-sveltekit}: a SvelteKit repository's `build` and `preview` start with `SVELTEKIT_OUT_DIR=.svelte-kit/build`, and its `test` with `SVELTEKIT_OUT_DIR=.svelte-kit/test`. Its `vite.config.ts` sets `outDir` to `process.env.SVELTEKIT_OUT_DIR ?? ".svelte-kit"`. Each then writes its own types. SvelteKit 3 still writes one `node_modules/$app/tsconfig.json` for all of them, naming the task's folder in `rootDirs`. So `sveltekit()`'s `typescript.config` sets `compilerOptions.rootDirs` to `["../..", "../../.svelte-kit/types"]`, and `prepare` runs `svelte-kit sync`. Every task then generates the file install wrote, none writes it again, and `build`, `test` and `check` run side by side. SvelteKit marks the option deprecated, so a comment above it disables `typescript/no-deprecated`. The fix prefixes the scripts, adds the sync to `prepare` and adds the option where `typescript` is unset. `outDir` is changed by hand.
-- [`scripts-pnpm-names`]{#scripts-pnpm-names}: no script is named `deploy`, `publish`, `audit`, `ci`, `pipeline` or `pack`, since `pnpm <name>` runs pnpm's own command instead.
 
 `verify` is what CI and Cloudflare run, so the two can't disagree, and `ship` never builds. A lifecycle script, like `prepare` or `prepack`, does only what another step needs first. A package's `prepack` is `pnpm run build`, so a tarball never ships a stale `dist/`.
 
@@ -269,14 +271,12 @@ An internal site is one that Cloudflare Access covers, in a public repository or
 
 ## GitHub
 
-Every `main` takes changes the same way. Work happens in a pull request, `ci` passes on a branch up to date with `main`, and the pull request is squash-merged.
+Every `main` takes changes the same way. Work happens in a pull request, `ci` passes on a branch up to date with `main`, and the pull request is squash-merged. [`pr`](usage.md#pr) brings a branch up to date, and [`gone`](usage.md#gone) says why one can't merge.
 
 - [`github-rules`]{#github-rules}: `main` has one ruleset, named `main`, from [.github/ruleset.json](../reference/.github/ruleset.json). It requires a pull request with no approvals and the `ci` check, and a package's `label` check too. It keeps history linear, blocks force pushes and deletion, and nobody bypasses it.
 - [`github-ci`]{#github-ci}: `.github/workflows/ci.yml` is [the reference's](../reference/.github/workflows/ci.yml), word for word, and there's no Dependabot. A step a repository adds goes in `verify`, so CI is the same everywhere. The fix writes it whole.
 - [`github-browser`]{#github-browser}: a repository with a `test:browser` script has [the reference's](../reference/.github/workflows/browser.yml) `.github/workflows/browser.yml`, word for word except its `on:` block. The fix keeps the repository's `on:`.
 - **Merge settings** are from [.github/settings.json](../reference/.github/settings.json): squash only, branches deleted once merged, auto-merge on and the topic `craftz`. `craftz settings` writes them and the ruleset, and `--check` reads them.
-- **Behind and conflicted.** The ruleset requires a branch that's up to date, so each merge puts every other open pull request behind. `ci` still runs on one that's behind, but it can't merge until its branch has `main` and `ci` passes again. GitHub's auto-merge doesn't update it. `pr` does, when it waits for it, with `--wait` or a new title on its branch, and when it runs again with its title. A pull request with a conflict gets no `ci` run until the conflict is resolved, so a wait stops there. On its branch, `pnpm gone` says why a pull request can't merge and what to run, and of no other.
-- **`pr` merges `main` first.** Before `verify`, `pr` fetches `origin/main` and, when `main` has commits the branch lacks, merges it into the branch, so `verify` runs on the tree CI will run on. On an open pull request, it first merges the commits GitHub's copy of the branch has and the checkout lacks, so the push isn't rejected. When either moves while `verify` runs, it merges that too and runs `verify` again, so the pull request doesn't open behind. It merges and never rebases, and it never force-pushes, since the branch may be on GitHub already. A conflict stops it before any push, with the conflict left in the tree and its files named. Resolve them, commit and run `pnpm pr` again. This holds when the title is already open and `pr` adds to that pull request. A conflict found on GitHub costs another push, another `ci` run and a second `verify`.
 
 **Yours.** A workflow of your own, like a fuzz search, and `browser.yml`'s `on:` block.
 
@@ -301,7 +301,7 @@ A package is any repository whose `package.json` isn't private, like markz, pros
 - [`releases-types`]{#releases-types}: a package's `pack` sets `dts: { generator: "oxc" }`, so `vp pack` writes the `.d.ts` files and fails on an export whose type isn't written out. A package has no `typescript` dependency.
 - [`releases-bundled`]{#releases-bundled}: our own packages bundle markz as a dev dependency, rather than depend on it. Each then releases on its own, and taking a new markz takes a release.
 
-Before a release, run `pnpm prose style` and fix what it finds, where the rewrite reads better, in a pull request of its own. The release then ships text that reads as well as the code works. To release, run `pnpm craftz release X.Y.Z --notes "…"`, with what to change when upgrading as the notes. It opens a pull request that bumps `version`, with auto-merge on. Merging it is the release. The workflow runs `verify`, stages the tarball on npm, tags the commit and publishes a GitHub Release. The owner then approves the staged version with 2FA, so a merge alone can't reach users.
+Before a release, run `pnpm prose style` and fix what it finds, where the rewrite reads better, in a pull request of its own. The release then ships text that reads as well as the code works. To release, run `pnpm craftz release X.Y.Z --notes "…"`, with what to change when upgrading as the notes. Merging the pull request it opens is the release. The workflow runs `verify`, stages the tarball on npm, tags the commit and publishes a GitHub Release. The owner then approves the staged version with 2FA, so a merge alone can't reach users.
 
 ### Release notes
 
@@ -358,8 +358,6 @@ A package's site is `prose build`, the repository read as a document. Docs are p
 - [`docs-outline`]{#docs-outline}: `.gitignore` lists `outline.md`, which `pnpm outline`, `pr` and `gone` write, so two pull requests don't conflict on it. The fix adds it.
 - [`docs-worktrees`]{#docs-worktrees}: `.gitignore` lists `.claude/worktrees`, where Claude Code's agents work in a worktree of the repository, so `git status` and the stop hook's untracked-files check don't see another change's files. The fix adds it.
 - [`docs-claude`]{#docs-claude}: every repository has the reference's [.claude/settings.json](../reference/.claude/settings.json) and its hooks, [session-start.sh](../reference/.claude/hooks/session-start.sh) and [suggest-clear.sh](../reference/.claude/hooks/suggest-clear.sh), word for word. The fix writes them whole.
-
-At the end of each turn, the settings run [`craftz wait`](usage.md#wait) in the background. It wakes the agent only when the branch's pull request can't merge.
 
 The session-start hook installs, adds Chromium where the repository has Playwright, and prints one line on the session's Node, pnpm and browser. A cloud environment's setup is [cloud-setup.sh](../reference/cloud-setup.sh), pasted once. To see a page, run `pnpm craftz shot <url> <file.png>` and read the PNG.
 
