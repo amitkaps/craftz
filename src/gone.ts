@@ -221,6 +221,11 @@ function mergedIn(dir: string): { merged: Gone[]; kept: string[] } {
  *
  * It may have a conflict with `main` or a failed check, or be behind `main`, and none of those
  * clears on its own. With none of them, it's still on its way, and the next `pnpm pr` waits for it.
+ * A draft never merges, so it says that, and never to run `pr`, which turns auto-merge on.
+ *
+ * Whoever reads this may have started the next change on the branch, uncommitted, as `AGENTS.md`
+ * says to. `pr` with the open title would commit it into this pull request, and so would a fix
+ * committed by hand. So each way out that changes the branch says to set that work aside first.
  *
  * It says nothing of any other pull request. Several agents may work in one repository, and their
  * pull requests likely share an author, so the checkout is what tells them apart. A list of every
@@ -235,22 +240,37 @@ export function again(pr: Pick<Pull, "title" | "labels">): string {
   return `\`pnpm pr --title ${quoted(pr.title)}${label ? ` --label ${label}` : ""}\``;
 }
 
-/** What `gone` says of the open pull request on the branch you're on: why it can't merge and what
- *  to run, or only that it hasn't merged yet. */
+/** What to do with a next change in the tree before changing a pull request's branch. */
+export const ASIDE =
+  "If you've started the next change, first set it aside with `git stash --include-untracked`, and bring it back with `git stash pop` after.";
+
+/** What `gone`, `wait` and a wait of `pr`'s say of an open pull request: why it can't merge and
+ *  what to run, or only that it hasn't merged yet. */
 export function unmerged(
-  pr: Pick<Pull, "number" | "title" | "mergeStateStatus" | "labels">,
+  pr: Pick<Pull, "number" | "title" | "headRefName" | "mergeStateStatus" | "labels" | "draft">,
   checks: Check[],
 ): string {
   const it = `#${pr.number}`;
-  if (pr.mergeStateStatus === "DIRTY") {
-    return `${it} conflicts with main, so it gets no ci run. Run ${again(pr)}, resolve the conflict it stops at, commit, and run it again.`;
-  }
+  const conflicts = pr.mergeStateStatus === "DIRTY";
   const failed = failedCheck(checks);
-  if (failed) {
-    return `${failed.name ?? "A check"} failed on ${it}. Fix it, then run ${again(pr)}.`;
+  const check = failed && (failed.name ?? "a check");
+  if (pr.draft) {
+    if (conflicts) {
+      return `${it} is a draft, and it conflicts with main. ${ASIDE} Merge main in, resolve the conflict, and push to ${pr.headRefName}.`;
+    }
+    if (check) {
+      return `${it} is a draft, and ${check} failed on it. ${ASIDE} Fix it and push to ${pr.headRefName}.`;
+    }
+    return `${it} is a draft, so nothing merges it. If it should merge, mark it ready for review, as \`gh pr ready ${pr.number}\` does. Someone may be holding it.`;
+  }
+  if (conflicts) {
+    return `${it} conflicts with main, so it gets no ci run. ${ASIDE} Run ${again(pr)}, resolve the conflict it stops at, commit, and run it again.`;
+  }
+  if (check) {
+    return `${failed.name ?? "A check"} failed on ${it}. ${ASIDE} Fix it, then run ${again(pr)}.`;
   }
   if (pr.mergeStateStatus === "BEHIND") {
-    return `${it} is behind main, so it can't merge. Run ${again(pr)}.`;
+    return `${it} is behind main, so it can't merge. ${ASIDE} Run ${again(pr)}.`;
   }
   return `${it} hasn't merged yet. \`pnpm pr\` with the next title waits for it.`;
 }
@@ -266,7 +286,8 @@ function mergeReady(branch: string): void {
     return;
   }
   if (pr?.state !== "OPEN") return;
-  if (pr.mergeStateStatus === "CLEAN") {
+  // A draft whose checks passed reads as clean, and GitHub refuses to merge it.
+  if (pr.mergeStateStatus === "CLEAN" && !pr.draft) {
     try {
       squashMerge(pr.number);
       console.log(`Merged #${pr.number}, whose checks had passed.`);
@@ -346,7 +367,7 @@ export function gone({ others = false } = {}): void {
   if (!others) {
     for (const branch of kept) {
       console.log(
-        `Kept ${branch}. GitHub deleted its branch, but no merged pull request is known to hold its last commit. \`git branch -D ${branch}\` deletes it.`,
+        `Kept ${branch}. GitHub deleted its branch, but no merged pull request is known to hold its last commit. See what it holds with \`git log origin/main..${branch}\`. Only once none of that is wanted, \`git branch -D ${branch}\` deletes it.`,
       );
     }
     writeOutline();
