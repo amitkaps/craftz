@@ -157,6 +157,8 @@ pnpm craftz release 0.5.0 --notes "What this release is about."
 
 `craftz release` opens the `v0.5.0` pull request for the package the folder's `origin` names, with `version` set and auto-merge on. It works on GitHub, so it releases what's on `main`, whatever the folder has changed. It stops first unless `docs/plan.md` on `main` names the version in its summary and ticks no step, so update the plan before releasing. Without `--notes` it opens your editor for the summary, and without a terminal it stops and asks for `--notes`. Once it merges, approve the staged version on npmjs.com. It needs `gh` logged in.
 
+When a run fails part of the way, run it again. An open pull request from `release-0.5.0` gets its label and auto-merge, and keeps its description. A pushed branch with the same change gets its pull request. `release` stops at a branch that holds another change, and names the command that deletes it.
+
 ## Writing the settings
 
 - [`craftz settings [<dir>] [--check] [--yes]`]{#settings}: writes the settings on GitHub and Cloudflare that drifted, then reads them back.

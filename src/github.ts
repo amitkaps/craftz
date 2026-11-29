@@ -158,11 +158,11 @@ export const pullOf = (raw: Raw): Pull => ({
 });
 
 /** The newest pull request from a branch, whatever its state, or none. */
-export function pullFrom(branch: string): Pull | undefined {
-  const repo = repoIn();
+export function pullFrom(branch: string, where: Where = {}): Pull | undefined {
+  const repo = where.repo ?? repoIn(where.cwd);
   const [newest] = pages<Raw>(
     `repos/{repo}/pulls?state=all&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}`,
-    { repo },
+    { ...where, repo },
   );
   return newest && pullOf(newest);
 }
