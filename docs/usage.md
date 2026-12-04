@@ -109,7 +109,7 @@ pnpm craftz deploy
 ## Pull requests
 
 - [`craftz pr ("<title>" | --title "<title>") [--label <label>] [--body <text>] [--wait]`]{#pr}: commits, merges in `main`, verifies, then opens a pull request that merges itself once CI passes. With a label, it prints what the label is for.
-- [`craftz gone`]{#gone}: merges the branch's pull request if its checks passed, or says why it can't merge, deletes the local branches that merged and writes `outline.md`. It ends on `main`, pulled, unless your branch hasn't merged. A branch with commits no merged pull request holds is kept and named, even after GitHub deletes its copy.
+- [`craftz gone`]{#gone}: merges the branch's pull request if its checks passed, or says why it can't merge, deletes the local branches that merged and writes `outline.md`. It ends on `main`, pulled, unless your branch hasn't merged. A branch with commits no merged pull request holds is kept, even after GitHub deletes its copy, and named in one line with the command that deletes them all.
 - [`craftz wait [--hook]`]{#wait}: watches the pull request open on your branch until it merges, or says why it can't. It only reports, and changes nothing. It stops after 25 minutes.
 
 ```sh
@@ -134,7 +134,7 @@ Without `--wait`, start the next change while CI runs, without committing it, an
 
 A branch made again under a merged pull request's name is a new one. `pr` renames it after the title, with its commits, so each branch has one pull request. One that still carries that pull request's commits starts a new branch from `main`, and stops if it has commits made since, saying how to move them. A title that's already open, like a release's `vX.Y.Z`, adds the change to that pull request, from any branch.
 
-`pr` first deletes the local branches that merged. A branch merged when its last commit is a merged pull request's, or it's on `main` and no other worktree has it checked out. So has one whose branch on GitHub is gone, when a pull request merged from there holds the commit. When `main` has commits GitHub's lacks, `gone` and `--wait` move them to a branch, `main-kept-<commit>`, say its name, and set `main` to GitHub's.
+`pr` first deletes the local branches that merged. A branch merged when its last commit is a merged pull request's, or it's on `main` and no other worktree has it checked out. So has one whose branch on GitHub is gone, when a pull request merged from there holds the commit. One whose branch on GitHub is gone with a commit no merged pull request holds is kept, since it may be the only copy. See what it holds with `git log origin/main..<branch>`, and delete it with `git branch -D <branch>` only once none of that is wanted. When `main` has commits GitHub's lacks, `gone` and `--wait` move them to a branch, `main-kept-<commit>`, say its name, and set `main` to GitHub's.
 
 Claude Code runs `craftz wait --hook` in the background at the end of each turn, as the reference's [settings](../reference/.claude/settings.json) set up. So an agent needn't wait for a merge. It runs where the agent is working, and says nothing when the branch has no open pull request, or when it merges. It wakes the agent for a conflict, a failed check, a closed pull request, a branch that's behind or auto-merge that's off. It also wakes it when it stops at its time limit, or after GitHub can't be read three times in a row. It says each once for a commit. A draft wakes it for a conflict, a failed check or a closure, and the watch ends quietly once its checks have passed, or at the time limit.
 

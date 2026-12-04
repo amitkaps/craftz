@@ -17,7 +17,9 @@
  *
  * All three compare commits, so a branch with a commit made after its merge is kept. GitHub
  * deleting a branch isn't enough. It once was, and `gone` deleted commits that were nowhere else.
- * `gone` says which branch it keeps, and the command that deletes it.
+ * `gone` names the branches it keeps in one line, with one command that deletes them all. A
+ * paragraph for each filled the screen on every run where several were kept, so how to check one
+ * is in [its usage](../docs/usage.md#gone).
  *
  * The 100 pull requests closed most recently come from `gh`, and without it only `main` counts.
  * So a squash-merged branch stays, since keeping one costs less than losing a commit.
@@ -340,9 +342,21 @@ export function pullMain(dir = "."): string | undefined {
   return kept;
 }
 
+/** The line that names each branch `gone` kept though GitHub deleted its own, with the command
+ *  that deletes them all. How to check one first is in its usage, which `craftz help gone` prints. */
+export function keptLine(kept: string[]): string | undefined {
+  if (!kept.length) return undefined;
+  const one = kept.length === 1;
+  const names = one ? kept[0] : `${kept.slice(0, -1).join(", ")} and ${kept.at(-1)}`;
+  const [its, theirs, them] = one
+    ? ["its branch", "its last commit", "it"]
+    : ["their branches", "their last commits", "them"];
+  return `Kept ${names}, since GitHub deleted ${its} but no merged pull request holds ${theirs}. \`pnpm craftz help gone\` says how to check ${them}, and \`git branch -D ${kept.join(" ")}\` deletes ${them}.`;
+}
+
 /** The lines `gone` ends with, the one most likely to need doing last. */
-export const ending = (browser: string | undefined, kept: string[], standing?: string): string[] =>
-  [browser, ...kept, standing].filter((line) => line !== undefined);
+export const ending = (browser: string | undefined, kept?: string, standing?: string): string[] =>
+  [browser, kept, standing].filter((line) => line !== undefined);
 
 /** Deletes each local branch that merged, and pulls `main` when it's on it. With `others`, the branch you're on stays, and a
  *  run that deletes nothing prints nothing. */
@@ -370,11 +384,7 @@ export function gone({ others = false } = {}): void {
   if (!branches.length && !others) console.log("No merged branches to delete.");
   if (!others) {
     writeOutline();
-    const said = kept.map(
-      (branch) =>
-        `Kept ${branch}. GitHub deleted its branch, but no merged pull request is known to hold its last commit. See what it holds with \`git log origin/main..${branch}\`. Only once none of that is wanted, \`git branch -D ${branch}\` deletes it.`,
-    );
-    for (const line of ending(browserOnMain(), said, standing)) console.log(line);
+    for (const line of ending(browserOnMain(), keptLine(kept), standing)) console.log(line);
   }
 }
 

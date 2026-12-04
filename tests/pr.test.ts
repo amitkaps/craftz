@@ -27,6 +27,7 @@ import {
   catchUp as catchUpCheckout,
   ending,
   goneIn,
+  keptLine,
   heldBy,
   tipsIn,
   keptBecause,
@@ -350,14 +351,21 @@ test("in a terminal, verify's output shows as it runs", () => {
   expect(quiet(0, true).said).toContain("a test's noise");
 });
 
+test("gone names every branch it kept in one line, with one command that deletes them", () => {
+  expect(keptLine([])).toBeUndefined();
+  expect(keptLine(["a", "b", "c"])).toBe(
+    "Kept a, b and c, since GitHub deleted their branches but no merged pull request holds their last commits. `pnpm craftz help gone` says how to check them, and `git branch -D a b c` deletes them.",
+  );
+});
+
 test("gone ends with what needs doing, the branch's own pull request last", () => {
-  expect(ending("browser failed", ["Kept a."], "#7 conflicts.")).toEqual([
+  expect(ending("browser failed", "Kept a.", "#7 conflicts.")).toEqual([
     "browser failed",
     "Kept a.",
     "#7 conflicts.",
   ]);
-  expect(ending("browser passed", [])).toEqual(["browser passed"]);
-  expect(ending(undefined, [])).toEqual([]);
+  expect(ending("browser passed")).toEqual(["browser passed"]);
+  expect(ending(undefined)).toEqual([]);
 });
 
 test("a change goes into the open pull request with its exact title", () => {
@@ -684,10 +692,11 @@ test("gone keeps a branch with commits of its own after GitHub deleted it", () =
   const cli = join(import.meta.dirname, "..", "src", "cli.ts");
   vi.stubEnv("TMPDIR", tmp("craftz-own-"));
   const said = execFileSync(process.execPath, [cli, "gone"], { cwd: dir, encoding: "utf8" });
-  expect(said).toContain("Kept change.");
-  // Deleting it may lose the only copy, so what it holds is shown before how to delete it.
-  expect(said).toMatch(/git log origin\/main\.\.change.*git branch -D change/);
   expect(git(dir, "rev-parse", "change")).toBe(kept);
+  // One line names them all, with one command, since a paragraph each filled the screen every run.
+  expect(said.split("\n").filter((line) => line.includes("change"))).toEqual([
+    "Kept change, since GitHub deleted its branch but no merged pull request holds its last commit. `pnpm craftz help gone` says how to check it, and `git branch -D change` deletes it.",
+  ]);
   // Node loads the whole CLI first, which took over 5 seconds on a busy laptop, as for the others.
 }, 30_000);
 
