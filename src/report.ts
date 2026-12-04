@@ -177,8 +177,8 @@ export function report(rows: Row[]): string[] {
  * the same way.
  *
  * What's left for review never blocks a release, since a new major is a choice. What failed or is
- * left by hand does, because nothing merged for it. A run with `--local` pushed nothing, so it
- * says so, and a run that changed nothing says there's nothing to merge.
+ * left by hand does, because nothing merged for it. A preview pushed nothing, so it says how to
+ * push, and a run that changed nothing says there's nothing to merge.
  */
 export function next(rows: Row[], local: boolean): string[] {
   const failed = rows.some((r) => r.status === "failed");
@@ -196,14 +196,17 @@ export function next(rows: Row[], local: boolean): string[] {
   }
   if (rows.some((r) => r.review.length)) {
     steps.push(
-      "Decide each line under Left for review. A new major, or a pnpm, Node or beta version that is pinned by hand, isn't taken for you, and none of it blocks a release. To take one, change its version in the reference, open a pull request with `pnpm pr`, and run `pnpm bump` again. To leave one, do nothing, and the next bump lists it again.",
+      "Decide each line under Left for review. A new major, or a pnpm, Node or beta version that is pinned by hand, isn't taken for you, and none of it blocks a release. To take pnpm, Node or a beta, preview it with `pnpm bump --take <names>`, the names joined by commas, and push it with `pnpm bump --push --take <names>`. To take a major, change its version in the reference, open a pull request with `pnpm pr`, and run `pnpm bump` again. To leave one, do nothing, and the next bump lists it again.",
     );
   }
-  if (local) {
-    steps.push("`--local` pushed nothing. Run `pnpm bump` without it to open the pull request.");
+  const changed = rows.some((r) => (local ? r.status === "verified" : r.pr));
+  if (local && changed) {
+    steps.push(
+      "This was a preview, and it pushed nothing. Run `pnpm bump --push`, with the same `--take`, to open the pull request.",
+    );
   } else if (!failed && !byHand) {
     steps.push(
-      rows.some((r) => r.pr)
+      changed
         ? "The pull request merged, so `main` holds this bump. The release can go ahead with `pnpm craftz release`."
         : "Nothing changed, so there's no pull request. The release can go ahead with `pnpm craftz release`.",
     );

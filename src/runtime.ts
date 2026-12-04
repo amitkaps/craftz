@@ -10,9 +10,9 @@
  *
  * craftz doesn't install cf, since workerd is most of an install and only its version is read
  * here. So npm is asked which workerd the pinned cf brings, and the answer is kept in
- * [workerd.json](workerd.json) with the cf it's for. When the reference's cf moves, by `pnpm bump`
- * or by hand, the first run from source asks again and rewrites the file, which goes in the same
- * change. Until then, nothing reads npm, so `verify` and the tests run offline.
+ * [workerd.json](workerd.json) with the cf it's for. `pnpm bump --take cf` writes it with the cf
+ * it takes. A cf moved any other way is caught by the first run from source, which asks again and
+ * rewrites the file, which goes in the same change. Until then, nothing reads npm, so `verify` and the tests run offline.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -29,13 +29,18 @@ const dependency = (pkg: string, name: string): string =>
     execFileSync("pnpm", ["view", pkg, `dependencies.${name}`, "--json"], { encoding: "utf8" }),
   ) as string;
 
+/** Writes the workerd that `version` of cf brings to `to`, a `workerd.json`, as npm says, and
+ *  returns it. `pnpm bump` writes its clone's this way when it takes a cf. */
+export function pinWorkerd(version: string, to: string | URL): Pinned {
+  const miniflare = dependency(`cf@${version}`, "miniflare");
+  const found = { cf: version, workerd: dependency(`miniflare@${miniflare}`, "workerd") };
+  writeFileSync(to, `${JSON.stringify(found, null, 2)}\n`);
+  return found;
+}
+
 function pinned(): Pinned {
   const kept = JSON.parse(readFileSync(file, "utf8")) as Pinned;
-  if (kept.cf === cf) return kept;
-  const miniflare = dependency(`cf@${cf}`, "miniflare");
-  const found = { cf, workerd: dependency(`miniflare@${miniflare}`, "workerd") };
-  writeFileSync(file, `${JSON.stringify(found, null, 2)}\n`);
-  return found;
+  return kept.cf === cf ? kept : pinWorkerd(cf, file);
 }
 
 const { workerd } = pinned();

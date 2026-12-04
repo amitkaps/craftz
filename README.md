@@ -38,7 +38,7 @@ pnpm exec craftz fix
 
 The first fix writes the `craftz`, `pr` and `gone` scripts, and the rest of what can be fixed. From then on, `pnpm craftz` runs it.
 
-It needs Node 26.14.0 or newer, the Node it's built and tested on.
+It needs the Node that `engines` in its `package.json` names, the Node it's built and tested on.
 
 ## Use
 
