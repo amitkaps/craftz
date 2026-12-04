@@ -24,7 +24,7 @@
  * does. After a `--`, everything is the title, so one can open with a dash. A title that leaves no
  * letters or digits for a branch name stops before anything is committed.
  *
- * `--body <text>` is the description. `--wait` waits for the merge, then switches to `main`,
+ * `--body <text>` is the description ([The description](#the-description)). `--wait` waits for the merge, then switches to `main`,
  * pulls, and deletes the branch. Without it, `pr` returns once the pull request is open, so the
  * next change can start while CI runs. A session's last change takes `--wait`, to end on `main`.
  * It stops before pushing a branch that has nothing new for `main`, as
@@ -42,6 +42,7 @@ import {
   autoMerge,
   checksOn,
   createPull,
+  describePull,
   failedCheck,
   openPulls,
   pullFrom,
@@ -186,6 +187,38 @@ export function renameBranch(name: string, dir = "."): void {
   }
 }
 
+/** @prose
+ * # The description
+ *
+ * A package's release notes are its pull requests' titles, and each description is the summary
+ * behind its line. So a body given once stays with the branch until a pull request carries it.
+ *
+ * `pr` saves `--body` in git's `branch.<name>.description` before `verify` runs. A `verify` that
+ * fails is followed by a run with the title alone, and that run's pull request opened with no
+ * description. The run that opens it takes the saved body when it's given none. Git renames the
+ * setting with the branch and deletes it with the branch, so nothing is left to clear.
+ *
+ * On a pull request that's open, `--body` replaces its description. It was once dropped there
+ * without a word.
+ */
+/** Keeps `body` as the description of `branch`, for the run that opens its pull request. */
+export const keepBody = (branch: string, body: string, dir = "."): void =>
+  step("git", "-C", dir, "config", `branch.${branch}.description`, body);
+
+/** The description a run kept for `branch`, or an empty one. */
+export function keptBody(branch: string, dir = "."): string {
+  try {
+    // Git ends the value with a newline of its own, and the body is otherwise sent as given.
+    return capture("git", ["config", "--get", `branch.${branch}.description`], dir).replace(
+      /\n$/,
+      "",
+    );
+  } catch {
+    // Git exits 1 for a setting that isn't there.
+    return "";
+  }
+}
+
 /** Opens the pull request for what's in the working tree, and waits for it with `--wait`. */
 export async function pr(given: Parsed): Promise<void> {
   // The title is the argument or `--title`, never both, and it has to name a branch.
@@ -282,6 +315,8 @@ export async function pr(given: Parsed): Promise<void> {
     const base = start.from === "origin" ? ["origin/main"] : [];
     step("git", "switch", "--create", branch, ...base);
   }
+  const body = given.text("body");
+  if (body !== undefined) keepBody(branch, body);
 
   // A conflict left by the last run is still in the tree, and `add --all` would commit its markers.
   const left = unresolved();
@@ -311,9 +346,11 @@ export async function pr(given: Parsed): Promise<void> {
   // labelled again by the next run, which finds it open.
   const opened = onGitHub(() => {
     const existing = pullFrom(branch);
-    if (existing?.state !== "OPEN")
-      return createPull(branch, title, given.text("body") ?? "", label);
+    if (existing?.state !== "OPEN") {
+      return createPull(branch, title, body ?? keptBody(branch), label);
+    }
     if (label) addLabel(existing.number, label);
+    if (body !== undefined) describePull(existing.number, body);
     return existing;
   });
   onGitHub(() => autoMerge(opened.number));

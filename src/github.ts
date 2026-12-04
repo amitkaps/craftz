@@ -204,6 +204,11 @@ export function createPull(
   return made;
 }
 
+/** Sets a pull request's description. */
+export function describePull(number: number, body: string, where: Where = {}): void {
+  api("PATCH", `repos/{repo}/pulls/${number}`, { body }, where);
+}
+
 /** Turns on auto-merge, by the cloud's route if there is one and by GraphQL if not. */
 export function autoMerge(number: number, where: Where = {}): void {
   try {

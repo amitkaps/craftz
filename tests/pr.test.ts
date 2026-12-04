@@ -688,7 +688,8 @@ test("gone keeps a branch with commits of its own after GitHub deleted it", () =
   // Deleting it may lose the only copy, so what it holds is shown before how to delete it.
   expect(said).toMatch(/git log origin\/main\.\.change.*git branch -D change/);
   expect(git(dir, "rev-parse", "change")).toBe(kept);
-});
+  // Node loads the whole CLI first, which took over 5 seconds on a busy laptop, as for the others.
+}, 30_000);
 
 test("a merged pull request holds its branch's commits, and none made since", () => {
   const { dir, head } = branchMerged();
@@ -714,3 +715,60 @@ test("a merged pull request holds its branch's commits, and none made since", ()
   const start = git(dir, "rev-parse", "origin/main");
   expect(heldBy(updated, tip(start, "change"), dir)).toBe(false);
 });
+
+/** A `gh` that knows of no pull request until `pr` opens one, titled "A change". It writes what `pr` sends to open
+ *  it, or to edit it, to the file it returns. */
+function fakeGitHub(): string {
+  const bin = tmp("craftz-gh-");
+  const sent = join(bin, "sent.json");
+  const made = JSON.stringify({
+    number: 1,
+    title: "A change",
+    state: "open",
+    merged_at: null,
+    html_url: "https://github.com/o/r/pull/1",
+    head: { sha: "a", ref: "b" },
+  });
+  writeFileSync(
+    join(bin, "gh"),
+    [
+      "#!/bin/sh",
+      'case "$*" in',
+      `  *--paginate*) if test -f ${sent}; then echo '${made}'; fi ;;`,
+      '  *"--method GET"*) echo "[]" ;;',
+      `  *"--method POST "*/pulls" --input -") cat > ${sent}; echo '${made}' ;;`,
+      '  *"--method PUT"*) echo "{}" ;;',
+      `  *"--method PATCH "*/pulls/1" --input -") cat > ${sent}; echo '${made}' ;;`,
+      "  *) exit 1 ;;",
+      "esac",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(join(bin, "gh"), 0o755);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  vi.stubEnv("TMPDIR", tmp("craftz-own-"));
+  onTestFinished(() => void vi.unstubAllEnvs());
+  return sent;
+}
+
+// A run that stops at `verify` is run again with only its title, and a pull request opened then
+// had no description.
+test("a body given to a run that verify stopped opens the pull request a later run makes", () => {
+  const sent = fakeGitHub();
+  const { dir } = branchBehindMain();
+  git(dir, "switch", "--quiet", "main");
+  const scripts = { verify: 'test "$VERIFY" = pass' };
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, scripts }));
+  const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  const pr = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, "pr", ...args], { cwd: dir, encoding: "utf8" });
+  expect(pr("A change", "--body", "Why it changed.").status).toBe(1);
+  expect(existsSync(sent)).toBe(false);
+  vi.stubEnv("VERIFY", "pass");
+  const again = pr("A change");
+  expect(again.stderr).toBe("");
+  expect(JSON.parse(readFileSync(sent, "utf8"))).toMatchObject({ body: "Why it changed." });
+  // Once it's open, a body given replaces its description.
+  expect(pr("A change", "--body", "Why, better.").stderr).toBe("");
+  expect(JSON.parse(readFileSync(sent, "utf8"))).toEqual({ body: "Why, better." });
+}, 30_000);
