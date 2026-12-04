@@ -124,6 +124,8 @@ A repository's `pr` and `gone` scripts run `craftz pr` and `craftz gone`, and ev
 
 Before `verify`, `pr` fetches `origin/main` and merges it into the branch when `main` has moved, so `verify` runs on the tree CI will. On an open pull request, it first merges the commits GitHub's copy of the branch has, such as from its "Update branch" button, so the push isn't rejected. When either moves while `verify` runs, it merges again and runs `verify` again, so the pull request doesn't open behind. It merges and never rebases or force-pushes, and it does so when adding to an open pull request too. A conflict stops it before any push, names the files, and leaves the merge in the tree. Resolve them, commit and run `pnpm pr` again.
 
+`--body` is the description. A run keeps it with the branch before `verify`, so a later run with the title alone opens the pull request with it. On a pull request that's open, `--body` replaces the description.
+
 In a terminal, `verify`'s output shows as it runs. Anywhere else, `pr` saves it to a file and prints it only when `verify` fails, ending with the file's path. A warning that doesn't fail `verify` isn't printed.
 
 The ruleset requires a branch that's up to date, so each merge puts every other open pull request behind. `ci` still runs on one that's behind, but it can't merge until its branch has `main` and `ci` passes again. GitHub's auto-merge doesn't update it. `pr` does, when it waits for it, with `--wait` or a new title on its branch, and when it runs again with its title.
