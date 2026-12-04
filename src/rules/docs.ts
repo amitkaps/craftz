@@ -130,7 +130,7 @@ pnpm verify    # what CI runs
 pnpm add @${OWNER}/${name}
 \`\`\`
 
-It needs Node 26.13.1 or newer, the Node it's built and tested on.
+It needs Node 26.14.0 or newer, the Node it's built and tested on.
 
 ## Use
 
