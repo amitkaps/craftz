@@ -13,10 +13,10 @@
 # is always there, on a branch too, where a risky change needs a browser run before it merges.
 # A run is never cancelled by a later merge, since a cancelled run says nothing about its commit.
 #
-# A job that runs past six minutes is stopped, where GitHub's own limit is six hours. That's for a
-# job that hangs. The `test:browser` step is stopped at four minutes, twice its target, so a suite
-# that has slowed that far fails and gets fixed. One over the target but under the stop passes, and
-# `craftz status` notes it, as [the rules](https://craftz.amitkaps.com/docs/rules.md#ci) say.
+# The job and its `test:browser` step each have a time limit, where GitHub's own is six hours. A
+# limit guards against a hang, and sits above a broad change's run. One over the target but under
+# the stop passes, and `craftz status` notes it, as
+# [the rules](https://craftz.amitkaps.com/docs/rules.md#ci) say.
 name: Browser
 
 on:
