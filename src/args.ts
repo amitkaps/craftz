@@ -93,7 +93,7 @@ export const SCRIPTS = {
   },
   bump: {
     run: "pnpm bump",
-    options: { candidate: RUN.flag, local: RUN.flag },
+    options: { candidate: RUN.flag, push: RUN.flag, take: RUN.text },
     takes: "none",
     heading: "Moving the reference",
   },

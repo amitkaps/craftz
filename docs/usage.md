@@ -11,7 +11,7 @@ pnpm add -D @amitkaps/craftz
 pnpm exec craftz fix
 ```
 
-It needs Node 26.14.0 or newer, the Node it's built and tested on. The first fix writes the `craftz` script, among the rest, so every command after it is `pnpm craftz <command>`, as `pnpm prose` runs prose.
+It needs the Node that `engines` in its `package.json` names, the Node it's built and tested on. The first fix writes the `craftz` script, among the rest, so every command after it is `pnpm craftz <command>`, as `pnpm prose` runs prose.
 
 ## Reading the commands
 
@@ -241,9 +241,10 @@ A step that fails on what's left to do by hand, `fix` or `verify`, doesn't stop 
 
 ```sh
 pnpm bump
+pnpm bump --push --take pnpm,node
 ```
 
-The reference pins the versions every repository uses, like Vite+, TypeScript and wrangler, so they move only when craftz's reference does. bump moves it to the newest versions pnpm's one-day wait allows. It lists the workflows' actions that have a later major, like `actions/upload-artifact`. It also lists the tools it can't move itself that have a newer version, which are pnpm, the Node floor and each beta. Then it runs craftz's fixes from source against them, and opens craftz's pull request. Run it before a release, so the release carries them, then `pnpm align` takes them to the others. It ends with a `Next` section, one instruction for each thing left, so whoever ran it knows whether to release or to act first. A new major under `Left for review` never blocks a release, and a failure or a change under `By hand` does.
+The reference pins the versions every repository uses, like Vite+, TypeScript and wrangler, so they move only when craftz's reference does. bump moves it to the newest versions pnpm's one-day wait allows. It lists the workflows' actions that have a later major, like `actions/upload-artifact`. It also lists the tools it moves only when told to that have a newer version, which are pnpm, the Node floor and each beta. Then it runs craftz's fixes from source against them. On its own it's a preview, which pushes nothing. `--push` opens craftz's pull request, and `--take` names the listed tools to move with it, everywhere the reference states them. Run it before a release, so the release carries them, then `pnpm align` takes them to the others. It ends with a `Next` section, one instruction for each thing left, so whoever ran it knows whether to release or to act first. A new major under `Left for review` never blocks a release, and a failure or a change under `By hand` does.
 
 ## For agents
 

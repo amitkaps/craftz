@@ -130,7 +130,7 @@ pnpm verify    # what CI runs
 pnpm add @${OWNER}/${name}
 \`\`\`
 
-It needs Node 26.14.0 or newer, the Node it's built and tested on.
+It needs the Node that \`engines\` in its \`package.json\` names, the Node it's built and tested on.
 
 ## Use
 

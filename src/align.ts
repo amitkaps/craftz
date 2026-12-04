@@ -7,7 +7,7 @@
  *
  * `pnpm bump` runs it on craftz alone, which moves the reference to the newest versions. That
  * comes before a release, and `pnpm align` after it, so a release carries the newest versions
- * and the others take them as soon as it's out.
+ * and the others take them as soon as it's out. [A bump](#a-bump) says how one is previewed first.
  *
  * Each repository gets two things. Its settings outside the files, on GitHub and on its Worker,
  * are written directly and read back by [apply.ts](apply.ts), since there's no file to review. Its files
@@ -29,7 +29,17 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { staleActions } from "./actions.ts";
-import { HELD_BY_HAND, heldTools } from "./held.ts";
+import {
+  HELD_BY_HAND,
+  type Newer,
+  chosen,
+  heldLine,
+  newerTools,
+  setupTaking,
+  taking,
+} from "./held.ts";
+import { pinWorkerd } from "./runtime.ts";
+import { writePkg } from "./rules/shared.ts";
 import { checkSettings, writeSettings } from "./apply.ts";
 import { catchUp } from "./gone.ts";
 import { type Check, failedCheck } from "./github.ts";
@@ -70,7 +80,9 @@ const noCloudflare = cloudflareLogin();
 if (noCloudflare) console.log(`not written: the Workers' build settings, since ${noCloudflare}`);
 
 const candidate = given.flag("candidate");
-const local = candidate || given.flag("local");
+// A bump previews unless it's told to push, and an align pushes unless it's told not to.
+const local = candidate || (script === "bump" ? !given.flag("push") : given.flag("local"));
+const take = (given.text("take") ?? "").split(",").filter(Boolean);
 const named = script === "bump" ? [SELF] : given.words;
 const targets = named.length ? named : await repos();
 const work = temporary("craftz-align-");
@@ -161,7 +173,10 @@ async function update(dir: string, log: string[], skip: string[]): Promise<strin
  * its new reference. The others take those versions only once craftz is released.
  *
  * The reference is installed where it stands, as a project of its own, and moves its libraries and
- * tools as above. What the install writes there is removed, so only `package.json` changes. Every tool is in its
+ * tools as above. What the install writes there is removed, so only `package.json` changes, unless
+ * a tool is taken, as [A bump](#a-bump) says.
+ *
+ * Every tool is in its
  * `package.json`, wrangler too, so one update moves them all, within pnpm's one-day wait, and each
  * stays exact.
  *
@@ -177,11 +192,37 @@ async function updateReference(dir: string, log: string[]): Promise<string[]> {
   }
 }
 
+/** @prose
+ * # A bump
+ *
+ * `pnpm bump` on its own is a preview, which moves the reference in a clone and pushes nothing.
+ * `--push` runs it again and opens the pull request.
+ *
+ * A bump that pushed straight away merged a new Vite+ before anyone was asked about it. A preview
+ * runs `verify` in its clone, so what it would take can be read before any of it is merged.
+ *
+ * pnpm, Node and the betas are listed under Left for review and never taken on their own.
+ * `--take` names the ones to take, in the preview and again with `--push`, and each goes
+ * everywhere the reference states it. Before, each was moved by hand, five edits in four files.
+ */
 async function moveReference(dir: string, log: string[]): Promise<string[]> {
   await sh(dir, log, "pnpm", "install", "--ignore-scripts");
   // `@playwright/test` is held to the version whose Chromium the cloud image ships.
   const majors = await update(dir, log, ["@playwright/test"]);
-  return [...majors, ...staleActions(dir), ...(await heldTools(readPkg(dir)))];
+  const found = await newerTools(readPkg(dir));
+  const taken = chosen(found, take);
+  if (taken.length) takeTools(dir, taken);
+  const left = found.filter((it) => !taken.some((each) => each.name === it.name));
+  return [...majors, ...staleActions(dir), ...left.map(heldLine)];
+}
+
+// Each tool taken goes everywhere the reference states it, as [held.ts](held.ts#taking-one) says.
+function takeTools(dir: string, taken: Newer[]): void {
+  writePkg(dir, taking(readPkg(dir), taken));
+  const setup = join(dir, "cloud-setup.sh");
+  writeFileSync(setup, setupTaking(readFileSync(setup, "utf8"), taken));
+  const cf = taken.find((it) => it.name === "cf");
+  if (cf) pinWorkerd(cf.newest, join(dir, "..", "src", "workerd.json"));
 }
 
 /** @prose

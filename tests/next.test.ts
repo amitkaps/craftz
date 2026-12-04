@@ -3,7 +3,7 @@
  *
  * `pnpm bump` ends by saying what to do. A merged pull request lets the release go ahead, and a
  * new major left for review never blocks it. A failure or a change left by hand does, and a run
- * with `--local` says it pushed nothing.
+ * that only previewed says it pushed nothing.
  */
 import { expect, test } from "vite-plus/test";
 import { next, row, type Row } from "../src/report.ts";
@@ -39,8 +39,14 @@ test("a failure or a change left by hand blocks the release", () => {
   }
 });
 
-test("a local run says it pushed nothing", () => {
+test("a preview says it pushed nothing", () => {
   const text = next([made({ status: "verified" })], true).join("\n");
-  expect(text).toContain("`--local` pushed nothing");
+  expect(text).toContain("it pushed nothing");
   expect(text).not.toContain("`pnpm craftz release`");
+});
+
+test("a preview that changed nothing says there's nothing to push", () => {
+  const text = next([made({ status: "in line" })], true).join("\n");
+  expect(text).toContain("no pull request");
+  expect(text).not.toContain("`pnpm bump --push`");
 });
