@@ -753,7 +753,8 @@ function fakeGitHub(): string {
       `  *--paginate*) if test -f ${sent}; then echo '${made}'; fi ;;`,
       '  *"--method GET"*) echo "[]" ;;',
       `  *"--method POST "*/pulls" --input -") cat > ${sent}; echo '${made}' ;;`,
-      '  *"--method PUT"*) echo "{}" ;;',
+      // It reads what it's sent, as `gh` does. One that exited first left the write failing.
+      '  *"--method PUT"*) cat > /dev/null; echo "{}" ;;',
       `  *"--method PATCH "*/pulls/1" --input -") cat > ${sent}; echo '${made}' ;;`,
       "  *) exit 1 ;;",
       "esac",
