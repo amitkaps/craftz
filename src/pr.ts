@@ -5,8 +5,9 @@
  * once CI passes, which is how every change reaches `main`. A repository runs it as `pnpm pr`, so
  * a person and an agent take the same steps everywhere, from the version the repository installs.
  *
- * On `main`, it starts a branch named after the title. It commits what's changed, with the title
- * as the message, and merges in what the branch lacks from GitHub ([Catching up](#catching-up)).
+ * On `main`, it starts a branch named after the title ([A branch's name](#a-branchs-name)). It
+ * commits what's changed, with the title as the message, and merges in what the branch lacks from
+ * GitHub ([Catching up](#catching-up)).
  * It writes the outline, runs `verify`, pushes, opens the pull request and turns on auto-merge.
  * `verify` checks and doesn't write, so the outline is written here, for the agent working on
  * the branch.
@@ -24,9 +25,9 @@
  * does. After a `--`, everything is the title, so one can open with a dash. A title that leaves no
  * letters or digits for a branch name stops before anything is committed.
  *
- * `--body <text>` is the description ([The description](#the-description)). `--wait` waits for the merge, then switches to `main`,
- * pulls, and deletes the branch. Without it, `pr` returns once the pull request is open, so the
- * next change can start while CI runs. A session's last change takes `--wait`, to end on `main`.
+ * `--body <text>` is the description ([The description](#the-description)). `--wait` waits for
+ * the merge, then switches to `main`, pulls, and deletes the branch. Without it, `pr` returns once
+ * the pull request is open, so the next change can start while CI runs. A session's last change takes `--wait`, to end on `main`.
  * It stops before pushing a branch that has nothing new for `main`, as
  * [Nothing new](#nothing-new) says.
  */
@@ -84,6 +85,17 @@ export const branchOf = (title: string): string =>
     .replace(/-$/, "");
 
 /** @prose
+ * # A branch's name
+ *
+ * A branch that `pr` names keeps the folder of the branch it leaves, like `claude/`. A cloud
+ * session is told to work on branches under its agent's name, so one named after the title alone
+ * no longer followed that. A branch made on `main` has no folder to keep.
+ */
+/** The branch a title starts from the branch `from`, in the same folder. */
+export const branchFrom = (from: string, title: string): string =>
+  from.slice(0, from.lastIndexOf("/") + 1) + branchOf(title);
+
+/** @prose
  * # Where it starts
  *
  * The title says which pull request a change is for, so on a branch other than `main`, the
@@ -129,8 +141,8 @@ export const titled = (prs: OpenPr[], title: string): OpenPr | undefined =>
  * # A reused name
  *
  * A branch made again under a merged pull request's name is a new branch. `pr` renames it after
- * the title, with its commits, and the change goes on it. That happens in a cloud session, which
- * is told to work on one branch by name.
+ * the title, in the same folder, with its commits, and the change goes on it. That happens in a
+ * cloud session, which is told to work on one branch by name.
  *
  * The old name isn't kept, so each branch has one pull request. A name with two leaves a lookup by
  * branch unsure which is meant, and makes the merged branch hard to tell from the new one. The
@@ -261,7 +273,7 @@ export async function pr(given: Parsed): Promise<void> {
     }
   }
   if (found?.state === "MERGED" && leftBy(found.number, found.headRefOid) === "reused") {
-    const own = branchOf(title);
+    const own = branchFrom(branch, title);
     if (own !== branch) {
       renameBranch(own);
       console.log(`${branch} is the name of #${found.number}, which merged, so it's ${own} now.`);
@@ -303,7 +315,8 @@ export async function pr(given: Parsed): Promise<void> {
   if (start.from === "origin" && found) {
     const left = leftBy(found.number, found.headRefOid);
     if (typeof left === "object") {
-      const next = branchOf(title) === branch ? "<new-branch>" : branchOf(title);
+      const next =
+        branchFrom(branch, title) === branch ? "<new-branch>" : branchFrom(branch, title);
       const short = left.after.map((commit) => commit.slice(0, 8)).join(" ");
       fail(
         `${branch} has commits made after #${found.number} merged. Move them with \`git switch --create ${next} origin/main\` and \`git cherry-pick ${short}\`, then run pnpm pr again.`,
@@ -311,7 +324,7 @@ export async function pr(given: Parsed): Promise<void> {
     }
   }
   if (start.from !== "here") {
-    branch = branchOf(title);
+    branch = branchFrom(branch, title);
     const base = start.from === "origin" ? ["origin/main"] : [];
     step("git", "switch", "--create", branch, ...base);
   }
