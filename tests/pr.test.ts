@@ -38,6 +38,7 @@ import {
 } from "../src/gone.ts";
 import { joined } from "../src/args.ts";
 import {
+  branchFrom,
   branchOf,
   catchUp,
   labelsIn,
@@ -102,6 +103,12 @@ test("the rules' table of labels is the notes' headings and the labels' meanings
 test("a branch is named after the title, at most 48 characters", () => {
   expect(branchOf("Docs point at craftz, not ship!")).toBe("docs-point-at-craftz-not-ship");
   expect(branchOf("a ".repeat(30))).toBe("a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a");
+});
+
+test("a branch named after the title keeps the folder of the branch it starts from", () => {
+  expect(branchFrom("main", "Fix the thing")).toBe("fix-the-thing");
+  expect(branchFrom("claude/old-work", "Fix the thing")).toBe("claude/fix-the-thing");
+  expect(branchFrom("team/agent/old", "Fix the thing")).toBe("team/agent/fix-the-thing");
 });
 
 test("a branch whose upstream is gone says which, and that alone doesn't make it merged", () => {
@@ -746,7 +753,8 @@ function fakeGitHub(): string {
       `  *--paginate*) if test -f ${sent}; then echo '${made}'; fi ;;`,
       '  *"--method GET"*) echo "[]" ;;',
       `  *"--method POST "*/pulls" --input -") cat > ${sent}; echo '${made}' ;;`,
-      '  *"--method PUT"*) echo "{}" ;;',
+      // It reads what it's sent, as `gh` does. One that exited first left the write failing.
+      '  *"--method PUT"*) cat > /dev/null; echo "{}" ;;',
       `  *"--method PATCH "*/pulls/1" --input -") cat > ${sent}; echo '${made}' ;;`,
       "  *) exit 1 ;;",
       "esac",

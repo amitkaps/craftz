@@ -102,6 +102,7 @@ The rule is [Try it on the real thing](rules.md#try-it-on-the-real-thing). The t
 - **The branch decided where a pull request went, not its title.** One change merged inside another's pull request, another carried merged commits again, and a title run from `main` started a second branch. The title decides, from any branch.
 - **A check runs on what will be committed.** align ran `verify` before staging, so git still listed deleted files. prose builds the last commit too, so a doc is missing until it's committed. Commit, or stage, before checking.
 - **A file an agent reads at the start is written at the end.** `outline.md` was written only on the branch, so the next session started from a map without what merged. `gone` and `pr --wait` write it once they're on `main`.
+- **A stand-in for `gh` that read nothing failed on CI alone.** `api` writes each request's body to `gh`'s input, and the test's `gh` answered a `PUT` without reading it. When it exited before the write ended, the write failed, which happened on CI and not on a laptop. A stand-in for a command reads all it's sent, as the command does.
 
 ## Have a way to verify
 
