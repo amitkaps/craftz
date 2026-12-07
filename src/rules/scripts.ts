@@ -214,8 +214,8 @@ export const SCRIPT_RULES: Rule[] = [
         const pkg = readPkg(dir);
         const fix = pkg.scripts?.fix;
         const start = standardScripts.fix;
-        if (!fix || !start || !onVitePlus(pkg)) return;
-        const kept = steps(fix).filter((step) => step !== start && !notGenerator(pkg, step));
+        if (!start || !onVitePlus(pkg)) return;
+        const kept = steps(fix ?? "").filter((step) => step !== start && !notGenerator(pkg, step));
         const want = [start, ...kept].join(" && ");
         if (fix === want) return;
         pkg.scripts = { ...pkg.scripts, fix: want };

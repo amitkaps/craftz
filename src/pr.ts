@@ -336,7 +336,8 @@ export async function pr(given: Parsed): Promise<void> {
   // A conflict left by the last run is still in the tree, and `add --all` would commit its markers.
   const left = unresolved();
   if (left.length) fail(conflictAdvice(left));
-  step("pnpm", "run", "fix");
+  // A repository without `fix` is one `scripts-required` reports, so `pr` doesn't stop on it too.
+  step("pnpm", "run", "--if-present", "fix");
   if (output("git", "status", "--porcelain")) {
     step("git", "add", "--all");
     step("git", "commit", "--quiet", "--message", title);
