@@ -32,6 +32,7 @@ import {
   tipsIn,
   keptBecause,
   pullMain,
+  restarted,
   unmerged,
   writeOutline,
   type Tip,
@@ -51,6 +52,7 @@ import {
   took,
   verifyCaughtUp,
 } from "../src/pr.ts";
+import { type Check, failedCheck, stalledIn } from "../src/github.ts";
 import { here } from "../src/reference.ts";
 import { LABELS } from "../src/settings.ts";
 import { parse, walk } from "@amitkaps/markz";
@@ -274,7 +276,7 @@ test("the wait stops at a draft, since nothing merges one", () => {
 test("gone says why the branch's pull request can't merge, and what to run", () => {
   const said = (
     mergeStateStatus: string,
-    checks = [ran("SUCCESS")],
+    checks: Check[] = [ran("SUCCESS")],
     labels: string[] = [],
     draft = false,
   ) =>
@@ -315,6 +317,41 @@ test("gone says why the branch's pull request can't merge, and what to run", () 
   expect(said("BEHIND", [ran("FAILURE")], [], true)).toBe(
     `#7 is a draft, and ci failed on it. ${aside} Fix it and push to keep.`,
   );
+  // A workflow that never started has no check run, and the fallback said nothing was wrong.
+  expect(said("BLOCKED", stalledIn([run479("startup_failure")]))).toBe(
+    "CI couldn't start on #7. GitHub Actions does that during an outage, as https://www.githubstatus.com says. Once it's up, run `pnpm gone`, which starts it again.",
+  );
+});
+
+const run479 = (conclusion: string | null, name = "CI") => ({
+  id: 479,
+  name,
+  conclusion,
+  created_at: "2026-12-07T19:22:10Z",
+});
+
+test("a workflow run that couldn't start reads as a failed check, and one that ran doesn't", () => {
+  expect(
+    stalledIn([run479("startup_failure"), run479("success", "Label"), run479(null, "X")]),
+  ).toEqual([
+    { name: "CI", conclusion: "STARTUP_FAILURE", startedAt: "2026-12-07T19:22:10Z", run: 479 },
+  ]);
+  expect(failedCheck(stalledIn([run479("startup_failure")]))?.run).toBe(479);
+});
+
+// GitHub refused to rerun a Label run that couldn't start, and `gone` said the checks weren't read.
+test("gone starts again what couldn't start, and says to push for what GitHub won't rerun", () => {
+  const pr = { number: 7, headRefName: "keep" };
+  const [ci, label] = stalledIn([run479("startup_failure"), run479("startup_failure", "Label")]);
+  const push =
+    "push a new commit to keep, which starts every workflow, as `git commit --allow-empty -m 'Run the checks again' && git push` does.";
+  expect(restarted(pr, [ci!, label!], [])).toBe(
+    "CI and Label couldn't start on #7, so they run again. If they can't start again, GitHub Actions may be down, as https://www.githubstatus.com says, and `pnpm gone` starts them once more.",
+  );
+  expect(restarted(pr, [ci!, label!], [label!])).toBe(
+    `CI couldn't start on #7, so it runs again. If it can't start again, GitHub Actions may be down, as https://www.githubstatus.com says, and \`pnpm gone\` starts it once more. GitHub won't run Label on #7 again, so ${push}`,
+  );
+  expect(restarted(pr, [label!], [label!])).toBe(`GitHub won't run Label on #7 again, so ${push}`);
 });
 
 // Agents read the last few lines of a command. `pr`'s were `verify`'s, so a failure showed no cause

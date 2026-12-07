@@ -234,15 +234,49 @@ export const squashMerge = (number: number): void => {
   api("PUT", `repos/{repo}/pulls/${number}/merge`, { merge_method: "squash" });
 };
 
-/** A check run on a commit, in the words the status rollup used. */
+/** Starts a workflow run again, as `gh run rerun` does. */
+export const rerun = (id: number): void => {
+  api("POST", `repos/{repo}/actions/runs/${id}/rerun`);
+};
+
+/** A check run on a commit, in the words the status rollup used. `run` is the workflow run of a
+ *  check that couldn't start, which is all there is of one. */
 export type Check = {
   name?: string;
   conclusion?: string;
   startedAt?: string;
   completedAt?: string;
+  run?: number;
 };
 
-const FAILED = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"];
+const FAILED = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
+
+/** A workflow run as the Actions API lists it. */
+export type WorkflowRun = {
+  id: number;
+  name: string;
+  conclusion: string | null;
+  created_at: string;
+};
+
+/** @prose
+ * # A workflow that couldn't start
+ *
+ * When GitHub Actions can't start a workflow, as in an outage, the run ends at once with no job,
+ * so it reports no check. A pull request then waits for a required check that never comes, and
+ * reading the checks alone, `gone` said only that it hadn't merged yet. So such a run counts as a
+ * failed check, named for its workflow, with the run that `gh run rerun` takes. A run counts by
+ * its latest attempt, so one that a rerun started is no longer a failure.
+ */
+export const stalledIn = (runs: WorkflowRun[]): Check[] =>
+  runs
+    .filter((run) => run.conclusion === "startup_failure")
+    .map((run) => ({
+      name: run.name,
+      conclusion: "STARTUP_FAILURE",
+      startedAt: run.created_at,
+      run: run.id,
+    }));
 
 /** The first check that failed, each check counted by its latest run, since a new run, like one a
  *  label starts, cancels the old one. */
@@ -255,8 +289,16 @@ export function failedCheck(checks: Check[]): Check | undefined {
   return [...latest.values()].find((check) => FAILED.includes(check.conclusion ?? ""));
 }
 
-/** The check runs on a commit, and the commit statuses an outside CI sets, as one list. */
+/** The check runs on a commit, the commit statuses an outside CI sets, and the workflow runs that
+ *  couldn't start, as one list. */
 export function checksOn(sha: string): Check[] {
+  const stalled = stalledIn(
+    pages<WorkflowRun>(
+      `repos/{repo}/actions/runs?head_sha=${sha}&per_page=100`,
+      {},
+      ".workflow_runs[]",
+    ),
+  );
   const runs = pages<{
     name: string;
     conclusion: string | null;
@@ -285,5 +327,6 @@ export function checksOn(sha: string): Check[] {
       ...(states[status.state] ? { conclusion: states[status.state] } : {}),
       startedAt: status.created_at,
     })),
+    ...stalled,
   ];
 }

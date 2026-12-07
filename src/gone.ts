@@ -67,6 +67,7 @@ import {
   checksOn,
   failedCheck,
   pullFrom,
+  rerun,
   settledPull,
   squashMerge,
 } from "./github.ts";
@@ -270,6 +271,9 @@ export function unmerged(
   if (conflicts) {
     return `${it} conflicts with main, so it gets no ci run. ${ASIDE} Run ${again(pr)}, resolve the conflict it stops at, commit, and run it again.`;
   }
+  if (failed?.run) {
+    return `${check} couldn't start on ${it}. GitHub Actions does that during an outage, as https://www.githubstatus.com says. Once it's up, run \`pnpm gone\`, which starts it again.`;
+  }
   if (check) {
     return `${failed.name ?? "A check"} failed on ${it}. ${ASIDE} Fix it, then run ${again(pr)}.`;
   }
@@ -277,6 +281,25 @@ export function unmerged(
     return `${it} is behind main, so it can't merge. ${ASIDE} Run ${again(pr)}.`;
   }
   return `${it} hasn't merged yet. \`pnpm pr\` with the next title waits for it.`;
+}
+
+/** What `gone` says after it starts again the checks that couldn't start on a pull request,
+ *  `refused` being those GitHub wouldn't run again. A new commit starts every workflow, as its
+ *  push is an event they all take. */
+export function restarted(
+  pr: Pick<Pull, "number" | "headRefName">,
+  stalled: Check[],
+  refused: Check[],
+): string {
+  const names = (checks: Check[]): string =>
+    checks.map((check) => check.name ?? "a check").join(" and ");
+  const ran = stalled.filter((check) => !refused.includes(check));
+  const said = ran.length
+    ? `${names(ran)} couldn't start on #${pr.number}, so ${ran.length > 1 ? "they run" : "it runs"} again. If ${ran.length > 1 ? "they" : "it"} can't start again, GitHub Actions may be down, as https://www.githubstatus.com says, and \`pnpm gone\` starts ${ran.length > 1 ? "them" : "it"} once more.`
+    : "";
+  if (!refused.length) return said;
+  const push = `GitHub won't run ${names(refused)} on #${pr.number} again, so push a new commit to ${pr.headRefName}, which starts every workflow, as \`git commit --allow-empty -m 'Run the checks again' && git push\` does.`;
+  return said ? `${said} ${push}` : push;
 }
 
 // Merges the open pull request of `branch` once its checks pass, or returns where it stands, for
@@ -301,7 +324,23 @@ function mergeReady(branch: string): string | undefined {
     }
   }
   try {
-    return unmerged(pr, checksOn(pr.headRefOid));
+    const checks = checksOn(pr.headRefOid);
+    const stalled = checks.flatMap((check) => (check.run ? [{ ...check, run: check.run }] : []));
+    if (stalled.length) {
+      // Unlike `wait`, `gone` acts, as it merges. A rerun while Actions is still down fails to
+      // start again, and the next `gone` starts it again. GitHub refuses to rerun some, like one
+      // it lists without a job, and only the error for that run is expected here.
+      const refused: Check[] = [];
+      for (const check of stalled) {
+        try {
+          rerun(check.run);
+        } catch {
+          refused.push(check);
+        }
+      }
+      return restarted(pr, stalled, refused);
+    }
+    return unmerged(pr, checks);
   } catch (error) {
     return `#${pr.number} hasn't merged yet, and its checks weren't read. ${(error as Error).message}`;
   }
