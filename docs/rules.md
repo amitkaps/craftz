@@ -181,7 +181,7 @@ Every repository uses these names, so a script means the same everywhere. Run th
 
 - [`scripts-required`]{#scripts-required}: `check`, `fix`, `verify` and `prose` are in every repository, `dev` and `build` in every site and package, and `ship` in every site. A tool's `verify` runs `check` and `test`. `test` is there when there are tests.
 - [`scripts-check`]{#scripts-check}: on Vite+, `check` runs `vp check`, then `pnpm prose check` and `pnpm craftz check`, and only reads. A framework adds steps around `vp check`, like SvelteKit's `svelte-kit sync` before and `svelte-check` after. The fix adds a missing step at the end.
-- [`scripts-fix`]{#scripts-fix}: on Vite+, `fix` is exactly `vp check --fix`.
+- [`scripts-fix`]{#scripts-fix}: on Vite+, `fix` is `vp check --fix`, then any of the repository's own generators, each as `pnpm run <script>`. A file a generator writes is committed, and `verify` only checks that it's current, so `pr` runs `fix` before it commits. The fix keeps each generator, after `vp check --fix`.
 - [`scripts-one-checker`]{#scripts-one-checker}: on Vite+, there are no `lint` or `fmt` scripts, and a framework adds no second formatter or linter. `check` and `fix` cover both.
 - [`scripts-verify`]{#scripts-verify}: on Vite+, `verify` is exactly `vp run --log grouped all`. `all` is a task in `vite.config.ts` that depends on `check`, and on `tested`, `built` and `site` where there are any, and they run side by side. Only `tested` and `built` are cached. To add a step, name its script in `all`'s `dependsOn`. A step that needs another first is a task named for its place, since a task can't share a script's name, with `dependsOn: ["built"]` or `["tested"]`. The fix writes the shared tasks and their caches.
 - [`scripts-prose`]{#scripts-prose}: `prose` is exactly `prose`, so `pnpm prose build` works, and `outline` is exactly `prose outline`.
@@ -201,7 +201,7 @@ What each name does:
 | `build` | the production build |
 | `preview` | a site's: serves what `build` wrote, with `vp preview` |
 | `check` | format, lint and types with `vp check`, a framework's own checker, then `prose check` and `craftz check` |
-| `fix` | writes the format and lint fixes: `vp check --fix` |
+| `fix` | writes the format and lint fixes with `vp check --fix`, then the repository's generated files |
 | `test` | the tests, when there are any |
 | `verify` | `vp run --log grouped all`, which runs `check`, `test`, `build` and `site` side by side |
 | `ship` | uploads what `verify` built: `craftz deploy` |
@@ -214,7 +214,7 @@ What each name does:
 
 `verify` is what CI and Cloudflare run, so the two can't disagree, and `ship` never builds. A lifecycle script, like `prepare` or `prepack`, does only what another step needs first. A package's `prepack` is `pnpm run build`, so a tarball never ships a stale `dist/`.
 
-**Yours.** Any other script, like a package's `size` or `fuzz`, and any task you add to `all`. A test that measures time is a task with `cache: false`.
+**Yours.** Any other script, like a package's `size` or `fuzz` or a generator `fix` runs, and any task you add to `all`. A test that measures time is a task with `cache: false`.
 
 ### A run removes what it writes
 

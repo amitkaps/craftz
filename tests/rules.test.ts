@@ -511,6 +511,35 @@ test("check runs prose check and craftz check after a framework's checker, and t
   expect(drift()).toEqual([]);
 });
 
+test("fix runs the repository's own generators after vp check --fix, and the fix keeps only those", () => {
+  const dir = tmp("craftz-fix-");
+  const file = join(dir, "package.json");
+  const write = (fix: string) =>
+    writeFileSync(
+      file,
+      JSON.stringify({
+        scripts: { fix, test: "vp test", paths: "node paths.ts" },
+        devDependencies: { "vite-plus": "0.0.0" },
+      }),
+    );
+  const rule = RULES.find((r) => r.id === "scripts-fix");
+  const read = () => JSON.parse(readFileSync(file, "utf8")) as Pkg;
+  const drift = () => rule?.check({ pkg: read(), vitePlus: "0.0.0" } as Repo)?.drift;
+  write("vp check --fix && pnpm run paths");
+  expect(drift()).toEqual([]);
+  write("oxfmt && vp check --fix && pnpm run paths && pnpm run gone && pnpm run test && node x.ts");
+  expect(drift()).toEqual([
+    "fix doesn't start with vp check --fix",
+    "fix runs oxfmt, which isn't pnpm run of a generator",
+    "fix runs pnpm run gone, and the repository has no gone script",
+    "fix runs pnpm run test, which is craftz's script, not a generator",
+    "fix runs node x.ts, which isn't pnpm run of a generator",
+  ]);
+  for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  expect(read().scripts?.["fix"]).toBe("vp check --fix && pnpm run paths");
+  expect(drift()).toEqual([]);
+});
+
 // A verify as every repository chained it before `all`, with a step of the repository's own.
 const chained = (own: string[] = []) =>
   [

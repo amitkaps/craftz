@@ -6,8 +6,10 @@
  * a person and an agent take the same steps everywhere, from the version the repository installs.
  *
  * On `main`, it starts a branch named after the title ([A branch's name](#a-branchs-name)). It
- * commits what's changed, with the title as the message, and merges in what the branch lacks from
- * GitHub ([Catching up](#catching-up)).
+ * runs `fix`, which writes the format and the repository's generated files, as
+ * [`scripts-fix`](../docs/rules.md#scripts-fix) says. Then it commits what's changed, with the
+ * title as the message, and merges in what the branch lacks from GitHub
+ * ([Catching up](#catching-up)).
  * It writes the outline, runs `verify`, pushes, opens the pull request and turns on auto-merge.
  * `verify` checks and doesn't write, so the outline is written here, for the agent working on
  * the branch.
@@ -334,6 +336,7 @@ export async function pr(given: Parsed): Promise<void> {
   // A conflict left by the last run is still in the tree, and `add --all` would commit its markers.
   const left = unresolved();
   if (left.length) fail(conflictAdvice(left));
+  step("pnpm", "run", "fix");
   if (output("git", "status", "--porcelain")) {
     step("git", "add", "--all");
     step("git", "commit", "--quiet", "--message", title);
