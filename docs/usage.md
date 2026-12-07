@@ -108,12 +108,12 @@ pnpm craftz deploy
 
 ## Pull requests
 
-- [`craftz pr ("<title>" | --title "<title>") [--label <label>] [--body <text>] [--wait]`]{#pr}: commits, merges in `main`, verifies, then opens a pull request that merges itself once CI passes. With a label, it prints what the label is for.
+- [`craftz pr ("<title>" | --title "<title>") [--label <label>] [--body <text>] [--wait]`]{#pr}: runs `fix`, commits, merges in `main`, verifies, then opens a pull request that merges itself once CI passes. With a label, it prints what the label is for.
 - [`craftz gone`]{#gone}: merges the branch's pull request if its checks passed, or says why it can't merge, deletes the local branches that merged and writes `outline.md`. It ends on `main`, pulled, unless your branch hasn't merged. A branch with commits no merged pull request holds is kept, even after GitHub deletes its copy, and named in one line with the command that deletes them all.
 - [`craftz wait [--hook]`]{#wait}: watches the pull request open on your branch until it merges, or says why it can't. It only reports, and changes nothing. It stops after 25 minutes.
 
 ```sh
-pnpm pr "<title>" --label added   # commit, merge main, verify, push, and merge once CI passes
+pnpm pr "<title>" --label added   # fix, commit, merge main, verify, push, and merge once CI passes
 pnpm pr "<title>" --wait          # and wait for the merge, then switch to main
 pnpm gone                         # delete the merged branches, and pull main
 pnpm pr -- "-a title with a dash" # after --, everything is the title
@@ -122,7 +122,7 @@ pnpm pr --help                    # what pr does, as every command's --help and 
 
 A repository's `pr` and `gone` scripts run `craftz pr` and `craftz gone`, and every change reaches `main` this way. A package's pull request takes one label for the release notes, and stops without one before anything is committed. A site or a tool takes none. The title is the argument or `--title`, and a title with no letters or digits stops before anything is committed. Every command prints its section for `--help` or `-h`. The bare word `help` is no request for help, as in git, so `pr` refuses it as a title.
 
-Before `verify`, `pr` fetches `origin/main` and merges it into the branch when `main` has moved, so `verify` runs on the tree CI will. On an open pull request, it first merges the commits GitHub's copy of the branch has, such as from its "Update branch" button, so the push isn't rejected. When either moves while `verify` runs, it merges again and runs `verify` again, so the pull request doesn't open behind. It merges and never rebases or force-pushes, and it does so when adding to an open pull request too. A conflict stops it before any push, names the files, and leaves the merge in the tree. Resolve them, commit and run `pnpm pr` again.
+Before it commits, `pr` runs `fix`, so a file a repository generates is written into the commit and `verify` only checks it's current. Before `verify`, `pr` fetches `origin/main` and merges it into the branch when `main` has moved, so `verify` runs on the tree CI will. On an open pull request, it first merges the commits GitHub's copy of the branch has, such as from its "Update branch" button, so the push isn't rejected. When either moves while `verify` runs, it merges again and runs `verify` again, so the pull request doesn't open behind. It merges and never rebases or force-pushes, and it does so when adding to an open pull request too. A conflict stops it before any push, names the files, and leaves the merge in the tree. Resolve them, commit and run `pnpm pr` again.
 
 `--body` is the description. A run keeps it with the branch before `verify`, so a later run with the title alone opens the pull request with it. On a pull request that's open, `--body` replaces the description.
 

@@ -32,6 +32,18 @@ export function setScript(
   writePkg(dir, pkg);
 }
 export const steps = (script: string): string[] => script.split("&&").map((it) => it.trim());
+// Why a step of `fix` after `vp check --fix` isn't one of the repository's own generators, or
+// nothing when it is one. A generator is a script of the repository's own, so a name craftz
+// gives a meaning, like `test`, isn't one.
+function notGenerator(pkg: Pkg, step: string): string | undefined {
+  const [pnpm, run, name, ...more] = step.split(/\s+/);
+  if (pnpm !== "pnpm" || run !== "run" || !name || more.length) {
+    return "which isn't pnpm run of a generator";
+  }
+  if (!pkg.scripts?.[name]) return `and the repository has no ${name} script`;
+  if (name in standardScripts) return "which is craftz's script, not a generator";
+  return undefined;
+}
 export const PROSE = "@amitkaps/prose";
 // What `check` runs after `vp check`. prose's own repository builds its command line before it
 // can check, so its prose check is a task of its own.
@@ -185,12 +197,31 @@ export const SCRIPT_RULES: Rule[] = [
     id: "scripts-fix",
     check: ({ pkg, vitePlus }) => {
       const fix = pkg.scripts?.fix;
-      if (!vitePlus || !fix) return undefined;
-      return drifted(
-        fix === standardScripts.fix ? [] : [`fix is ${fix}, not ${standardScripts.fix}`],
-      );
+      const start = standardScripts.fix;
+      if (!vitePlus || !fix || !start) return undefined;
+      const all = steps(fix);
+      return drifted([
+        ...(all[0] === start ? [] : [`fix doesn't start with ${start}`]),
+        ...all.flatMap((step) => {
+          const why = step !== start && notGenerator(pkg, step);
+          return why ? [`fix runs ${step}, ${why}`] : [];
+        }),
+      ]);
     },
-    fix: { in: "files", apply: (dir, std) => setScript(dir, std, "fix", onVitePlus) },
+    fix: {
+      in: "files",
+      apply: (dir) => {
+        const pkg = readPkg(dir);
+        const fix = pkg.scripts?.fix;
+        const start = standardScripts.fix;
+        if (!start || !onVitePlus(pkg)) return;
+        const kept = steps(fix ?? "").filter((step) => step !== start && !notGenerator(pkg, step));
+        const want = [start, ...kept].join(" && ");
+        if (fix === want) return;
+        pkg.scripts = { ...pkg.scripts, fix: want };
+        writePkg(dir, pkg);
+      },
+    },
   },
   {
     id: "scripts-one-checker",
