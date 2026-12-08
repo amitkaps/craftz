@@ -71,5 +71,14 @@
   "engines": {
     "node": ">=26.14.0"
   },
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "pnpm@12.26.0",
+  "craftz": {
+    "size": {
+      "complexity": 5,
+      "max-lines-per-function": 15,
+      "max-depth": 0,
+      "max-params": 4,
+      "max-lines": 7
+    }
+  }
 }

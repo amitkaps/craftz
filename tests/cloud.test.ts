@@ -14,9 +14,10 @@ import { readJson } from "../src/reference.ts";
 
 const reference = join(import.meta.dirname, "..", "reference");
 const script = join(reference, "cloud-setup.sh");
-const pkg = readJson<{ engines: { node: string }; packageManager: string }>(
-  join(reference, "package.json"),
-);
+const pkg = readJson(join(reference, "package.json")) as {
+  engines: { node: string };
+  packageManager: string;
+};
 const wanted = `${pkg.engines.node.replace(/^>=/, "")} ${pkg.packageManager.split("@")[1]}`;
 
 const versions = (url: string): string =>

@@ -13,7 +13,7 @@ import { BROWSERS } from "../src/browsers.ts";
 import { COMPATIBILITY_DATE } from "../src/runtime.ts";
 import { valueAt } from "../src/config.ts";
 import { RENAMED, betas, RULES } from "../src/rules.ts";
-import { RULED, written } from "../src/ruled.ts";
+import { RULED, keyed, written } from "../src/ruled.ts";
 import { type FormatConfig, format } from "vite-plus/fmt";
 import { partNames, parts, printed, printedPart, stated } from "../src/stated.ts";
 import { CRAFTZ, type Pkg, VERSIONS, here, readPkg, standard } from "../src/reference.ts";
@@ -353,13 +353,9 @@ test("a config writes out the format and lint the rules set, and the fix writes 
     }
     return readFileSync(join(dir, "vite.config.ts"), "utf8");
   };
-  const lint = `lint: {
-    plugins: ["typescript", "unicorn", "import"],
-    categories: { correctness: "error" },
-    options: { typeAware: true, typeCheck: true },
-    rules: { "no-empty": "error" },
-  },`;
-  const ruled = config(`fmt: { proseWrap: "never" },\n\n  ${lint}`);
+  const LINT = RULED["lint"] as { rules: Record<string, string> };
+  const rules = written(LINT.rules);
+  const ruled = config(`fmt: { proseWrap: "never" },\n\n  lint: ${written(LINT)},`);
   expect(drift("tools-fmt", ruled)).toEqual([]);
   expect(drift("tools-lint", ruled)).toEqual([]);
   // A config with only its plugins has neither.
@@ -371,7 +367,7 @@ test("a config writes out the format and lint the rules set, and the fix writes 
     'lint.categories.correctness isn\'t "error"',
     "lint.options.typeAware isn't true",
     "lint.options.typeCheck isn't true",
-    'lint.rules.no-empty isn\'t "error"',
+    ...Object.keys(LINT.rules).map((rule) => `lint.rules.${rule} isn't "error"`),
   ]);
   // A repository adds the plugins its own lint rules need, and the rule asks only for its three.
   const more = ruled.replace('"import"]', '"import", "react"]');
@@ -384,7 +380,7 @@ test("a config writes out the format and lint the rules set, and the fix writes 
   // A config with neither block gains both, after its last key.
   expect(fixed(config("plugins: [sveltekit()],"))).toBe(
     config(
-      'plugins: [sveltekit()],\n\n  fmt: { proseWrap: "never" },\n\n  lint: { plugins: ["typescript", "unicorn", "import"], categories: { correctness: "error" }, options: { typeAware: true, typeCheck: true }, rules: { "no-empty": "error" } },',
+      `plugins: [sveltekit()],\n\n  fmt: { proseWrap: "never" },\n\n  lint: ${written(LINT)},`,
     ),
   );
   // A block of the config's own keeps its keys, and gains the rules' after them, or has them
@@ -393,9 +389,14 @@ test("a config writes out the format and lint the rules set, and the fix writes 
     fixed(config('fmt: { ignorePatterns: generated },\n  lint: {\n    plugins: ["oxc"],\n  },')),
   ).toBe(
     config(
-      'fmt: { ignorePatterns: generated, proseWrap: "never" },\n  lint: {\n    plugins: ["oxc", "typescript", "unicorn", "import"],\n    categories: { correctness: "error" },\n    options: { typeAware: true, typeCheck: true },\n    rules: { "no-empty": "error" },\n  },',
+      `fmt: { ignorePatterns: generated, proseWrap: "never" },\n  lint: {\n    plugins: ["oxc", "typescript", "unicorn", "import"],\n    categories: { correctness: "error" },\n    options: { typeAware: true, typeCheck: true },\n    rules: ${rules},\n  },`,
     ),
   );
+  // A rules block of the config's own gains each missing rule, its key quoted, since it isn't a
+  // name.
+  const own = fixed(ruled.replace(rules, '{ "no-empty": "warn" }'));
+  expect(own).toContain('"no-empty": "error", "no-case-declarations": "error"');
+  expect(drift("tools-lint", own)).toEqual([]);
   // A block the config works out is left by hand.
   expect(fixed(config("lint: shared,"))).toBe(
     config('lint: shared,\n\n  fmt: { proseWrap: "never" },'),
@@ -403,13 +404,19 @@ test("a config writes out the format and lint the rules set, and the fix writes 
 });
 
 test("the values the fix writes are spelled as oxfmt formats them", async () => {
-  const lines = Object.entries(RULED).flatMap(([block, keys]) => [
-    `  ${block}: {`,
-    ...Object.entries(keys as Record<string, unknown>).map(
-      ([key, value]) => `    ${key}: ${written(value)},`,
-    ),
-    "  },",
-  ]);
+  // oxfmt keeps an object on one line where it fits in 100 columns, and puts each key on its own
+  // line where it doesn't.
+  const laid = (key: string, value: unknown, indent: string): string[] => {
+    const line = `${indent}${keyed(key)}: ${written(value)},`;
+    if (line.length <= 100 || typeof value !== "object" || value === null || Array.isArray(value))
+      return [line];
+    return [
+      `${indent}${keyed(key)}: {`,
+      ...Object.entries(value).flatMap(([inner, it]) => laid(inner, it, `${indent}  `)),
+      `${indent}},`,
+    ];
+  };
+  const lines = Object.entries(RULED).flatMap(([block, keys]) => laid(block, keys, "  "));
   const vite = `export default {\n${lines.join("\n")}\n};\n`;
   const fmt = RULED["fmt"] as FormatConfig;
   expect((await format("vite.config.ts", vite, fmt)).code).toBe(vite);
@@ -921,7 +928,7 @@ test("a cloudflare.config.ts with SvelteKit's adapter is an app, which ships no 
   });
   expect(app).toMatchObject({ deploys: "app", directory: undefined });
   const ship = (files: Record<string, string>) => {
-    const repo = { files, pkg: JSON.parse(files["package.json"]!), worker: worker(files) };
+    const repo = { files, pkg: JSON.parse(files["package.json"]!) as Pkg, worker: worker(files) };
     return RULES.find((r) => r.id === "scripts-ship")?.check(repo as unknown as Repo)?.drift;
   };
   expect(

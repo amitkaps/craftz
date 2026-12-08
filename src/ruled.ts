@@ -22,7 +22,44 @@ export const RULED: Config = {
     plugins: ["typescript", "unicorn", "import"],
     categories: { correctness: "error" },
     options: { typeAware: true, typeCheck: true },
-    rules: { "no-empty": "error" },
+    // Each rule beyond oxlint's correctness category earned its place in a trial across the
+    // repositories from 2026-11-21. In nearly three weeks the only disable comments were two
+    // for `no-deprecated`, so none of them is noise.
+    rules: Object.fromEntries(
+      [
+        "no-empty",
+        "no-case-declarations",
+        "import/no-empty-named-blocks",
+        ...[
+          "no-unnecessary-type-assertion",
+          "no-unnecessary-condition",
+          "no-floating-promises",
+          "no-misused-promises",
+          "await-thenable",
+          "no-base-to-string",
+          "no-deprecated",
+          "require-array-sort-compare",
+          "restrict-template-expressions",
+          "no-unsafe-enum-comparison",
+          "only-throw-error",
+          "no-redundant-type-constituents",
+          "restrict-plus-operands",
+          "unbound-method",
+          "prefer-promise-reject-errors",
+          "no-unsafe-function-type",
+          "no-misused-spread",
+          "no-explicit-any",
+          "no-unsafe-return",
+          "no-unsafe-argument",
+          "use-unknown-in-catch-callback-variable",
+          "switch-exhaustiveness-check",
+          "no-unsafe-assignment",
+          "no-unsafe-member-access",
+          "no-unsafe-call",
+          "no-unnecessary-type-parameters",
+        ].map((rule) => `typescript/${rule}`),
+      ].map((rule) => [rule, "error"]),
+    ),
   },
   // Naming `exclude` replaces Vitest's own, so its two stay. A worktree an agent works in sits
   // under `.claude/worktrees/` with a copy of the tests, which an include like `**/*.test.ts`
@@ -46,9 +83,10 @@ export const PACKED: Config = {
   dts: { generator: "oxc" },
 };
 
-// A key as it's written, bare when it's a name, like `typeAware`, and quoted otherwise, like
-// `"no-empty"`.
-const keyed = (key: string): string => (/^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key));
+/** A key as it's written, bare when it's a name, like `typeAware`, and quoted otherwise, like
+ *  `"no-empty"`. */
+export const keyed = (key: string): string =>
+  /^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key);
 
 /** A value as oxfmt writes it in a config, like `{ typeAware: true, typeCheck: true }`. */
 export function written(value: unknown): string {

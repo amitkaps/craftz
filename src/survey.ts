@@ -144,6 +144,8 @@ export type Repo = {
   // Left out for a folder that isn't on GitHub yet.
   rules?: BranchRule[] | Error;
   labels?: string[] | Error;
+  // The folder, where the repository is read from disk, for a check that runs a tool in it.
+  dir?: string;
 };
 
 /** @prose
@@ -260,6 +262,6 @@ function repoOf(files: Files): Repo {
  * reads and writes. The holds are the folder's own, in its `package.json`.
  */
 export async function checkFolder(dir: string): Promise<{ findings: Finding[]; worker?: Worker }> {
-  const it = repoOf(fromDisk(dir));
+  const it = { ...repoOf(fromDisk(dir)), dir };
   return { findings: holding(it), worker: it.worker };
 }

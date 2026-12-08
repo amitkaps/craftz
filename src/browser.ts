@@ -72,12 +72,12 @@ export function browserOnMain(where: Where = {}): string | undefined {
     return undefined;
   }
   try {
-    const { workflow_runs } = api<{ workflow_runs: Run[] }>(
+    const { workflow_runs } = api(
       "GET",
       `repos/{repo}/actions/workflows/${BROWSER_WORKFLOW}/runs?branch=main&per_page=${RUNS}`,
       undefined,
       { ...where, repo },
-    );
+    ) as { workflow_runs: Run[] };
     return browserWords(workflow_runs);
   } catch (error) {
     return unread((error as Error).message);

@@ -289,7 +289,7 @@ const PACKAGE_FILES = ["package.json", "pnpm-lock.yaml", "reference/package.json
 function versionsIn(dir: string, repo: string): Deps {
   const own = depsOf(readPkg(dir));
   if (repo !== SELF) return own;
-  const reference = depsOf(readJson<Pkg>(join(dir, "reference", "package.json")));
+  const reference = depsOf(readJson(join(dir, "reference", "package.json")) as Pkg);
   return {
     ...own,
     ...Object.fromEntries(Object.entries(reference).map(([name, v]) => [`${name} (reference)`, v])),

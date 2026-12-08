@@ -35,11 +35,11 @@ export const here = join(root, "reference");
 
 export const read = (file: string): string => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
-/** A JSON file's value, typed by the caller. A missing or malformed file throws. */
-export const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, "utf8")) as T;
+/** A JSON file's value, which the caller reads. A missing or malformed file throws. */
+export const readJson = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
 
 /** A folder's `package.json`. */
-export const readPkg = (dir: string): Pkg => readJson<Pkg>(join(dir, "package.json"));
+export const readPkg = (dir: string): Pkg => readJson(join(dir, "package.json")) as Pkg;
 
 /** Runs a command and returns its output. Its own error goes in the thrown one, not on the terminal. */
 export const capture = (command: string, args: string[], cwd?: string): string =>
@@ -99,7 +99,7 @@ export type Pkg = {
   scripts?: Record<string, string>;
   engines?: { node?: string };
   // The rules this repository holds, each with its reason, as the rules' Holds say.
-  craftz?: { hold?: Record<string, string> };
+  craftz?: { hold?: Record<string, string>; size?: unknown };
 };
 
 export const standard = JSON.parse(read(join(here, "package.json"))) as Pkg;

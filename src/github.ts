@@ -54,7 +54,7 @@ function said(call: string, error: unknown): Error {
 }
 
 /** Calls the REST API. `{repo}` in the path is `owner/name`, from `origin` unless given. */
-export function api<T>(method: string, path: string, body?: object, where: Where = {}): T {
+export function api(method: string, path: string, body?: object, where: Where = {}): unknown {
   const full = filled(path, where);
   const args = ["api", "--method", method, full, ...(body ? ["--input", "-"] : [])];
   try {
@@ -65,7 +65,7 @@ export function api<T>(method: string, path: string, body?: object, where: Where
       maxBuffer: MAX_BUFFER,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    return (out.trim() ? JSON.parse(out) : undefined) as T;
+    return out.trim() ? (JSON.parse(out) as unknown) : undefined;
   } catch (error) {
     throw said(`${method} ${full}`, error);
   }
@@ -172,7 +172,7 @@ export const openPulls = (): Pull[] => pages<Raw>("repos/{repo}/pulls?state=open
 
 /** A pull request by number, with `mergeStateStatus` as GitHub has worked it out by now. */
 export const pullNumber = (number: number): Pull =>
-  pullOf(api<Raw>("GET", `repos/{repo}/pulls/${number}`));
+  pullOf(api("GET", `repos/{repo}/pulls/${number}`) as Raw);
 
 /** `pullNumber`, asked again for a few seconds while GitHub is still working out its merge state. */
 export function settledPull(number: number): Pull {
@@ -198,7 +198,7 @@ export function createPull(
   where: Where = {},
 ): Pull {
   const made = pullOf(
-    api<Raw>("POST", "repos/{repo}/pulls", { title, head: branch, base: "main", body }, where),
+    api("POST", "repos/{repo}/pulls", { title, head: branch, base: "main", body }, where) as Raw,
   );
   if (label) addLabel(made.number, label, where);
   return made;

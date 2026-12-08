@@ -83,7 +83,7 @@ export function owned(file: string, axes: Axes, std: string): string {
   const text = read(join(std, file));
   if (!EDITOR.includes(file) || !axes.svelte) return text;
   const ours = JSON.parse(text) as Json;
-  const adds = readJson<Json>(join(std, "svelte", file));
+  const adds = readJson(join(std, "svelte", file)) as Json;
   const merged = file.endsWith("extensions.json")
     ? { recommendations: [...recommended(ours), ...recommended(adds)] }
     : { ...ours, ...adds };

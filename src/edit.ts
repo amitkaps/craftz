@@ -23,7 +23,7 @@ import {
   properties,
   within,
 } from "./config.ts";
-import { type Config, written } from "./ruled.ts";
+import { type Config, keyed, written } from "./ruled.ts";
 
 /** @prose
  * # The values a config writes out
@@ -58,8 +58,9 @@ function wanted(have: unknown, path: string[], value: unknown): unknown {
   if (!ADDITIVE.includes(path.join(".")) || !Array.isArray(have) || !Array.isArray(value)) {
     return value;
   }
-  const missing = value.filter((it) => !have.includes(it));
-  return missing.length ? [...have, ...missing] : have;
+  const had: unknown[] = have;
+  const missing: unknown[] = value.filter((it) => !had.includes(it));
+  return missing.length ? [...had, ...missing] : had;
 }
 
 /** Each value in `values` that a config sets otherwise, or not at all, by its path. */
@@ -72,7 +73,8 @@ export const unlike = (vite: string, values: Config): [string[], unknown][] =>
     .filter(([path, value]) => compared(literal(at(exported(vite), path))) !== compared(value));
 
 // Adds `key: value` to an object node, after its last key, or as its only one.
-function withKey(text: string, object: Node, key: string, value: string, top: boolean): string {
+function withKey(text: string, object: Node, name: string, value: string, top: boolean): string {
+  const key = keyed(name);
   const last = (object["properties"] as Node[]).at(-1);
   if (!last) return `${text.slice(0, object.start)}{ ${key}: ${value} }${text.slice(object.end)}`;
   const comma = text[last.end] === ",";
