@@ -140,7 +140,7 @@ The shared tools are at the reference's exact versions, so a craftz release is w
 - [`tools-prose`]{#tools-prose}: `@amitkaps/prose` is an exact version, at least the reference's, where a repository has it.
 - [`tools-markz`]{#tools-markz}: `@amitkaps/markz` is an exact version, at least the reference's, where a repository has it.
 - [`tools-craftz`]{#tools-craftz}: `@amitkaps/craftz` is at craftz's own version, exactly, so a repository is checked against the rules it names.
-- [`tools-cf`]{#tools-cf}: `cf`, Cloudflare's new command line, is the reference's, where a repository has it. craftz runs it to write the Workers' settings, and it replaces wrangler once it deploys a site that needs a server.
+- [`tools-cf`]{#tools-cf}: `cf`, Cloudflare's new command line, is the reference's, where a repository has it. craftz runs it to write the Workers' settings, and an app's `craftz deploy` runs it, which replaces wrangler.
 - [`tools-beta`]{#tools-beta}: keep a pre-release pinned to an exact build, since an update must not move it. Only `cf` may be on one, and a library a repository [ignores](#tools-ignored).
 - [`tools-wrangler`]{#tools-wrangler}: `wrangler` is the reference's, while a repository is still on it.
 - [`tools-publint`]{#tools-publint}: `publint` is the reference's, where a package has it.
@@ -262,7 +262,7 @@ A site with an `index.html` serves `dist`, and a SvelteKit app with the static a
 
 ### An app
 
-A site that needs code on the server starts from base, the SvelteKit starter repository, with `adapter-cloudflare`. It holds `cloudflare-config` and deploys with `wrangler.toml`, since `craftz deploy` uploads only files. Its `check` runs `wrangler types`.
+A site that needs code on the server starts from base, the SvelteKit starter repository, with `adapter-cloudflare`. A repository with the adapter is an app, since the adapter supplies the Worker's code, so its `cloudflare.config.ts` has no `entrypoint`. The adapter writes cf's Build Output in `verify`, and `ship` is `craftz deploy`, which runs `cf deploy --prebuilt` on it. Until it moves, base holds `cloudflare-config` and deploys with `wrangler.toml`, which `craftz deploy` runs `wrangler deploy` for. Its `check` runs `wrangler types`.
 
 ### Internal sites
 

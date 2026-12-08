@@ -16,9 +16,12 @@
  * ([the Cloudflare rules](rules/cloudflare.ts)).
  *
  * What it deploys is the deploy axis in [the rules](../docs/design.md#axes). A static site is a
- * `cloudflare.config.ts` with no `entrypoint`, whatever builds its files, since that's what craftz
- * uploads. Every other Worker is an app. A wrangler config is one even with no `main`, since a
- * framework's adapter can set it, as SvelteKit's does for base.
+ * `cloudflare.config.ts` with no `entrypoint`, in a repository that installs nothing that builds a
+ * Worker, since its files are what craftz uploads. Every other Worker is an app. SvelteKit's
+ * Cloudflare adapter builds one from a config with no `entrypoint`, since it supplies it, so a
+ * repository with the adapter is an app. Cloudflare's Vite plugin alone isn't read as one, since
+ * a static site that still loads it is what `cloudflare-static` takes out. A wrangler config is
+ * an app even with no `main`, since the adapter can set it.
  *
  * `cloudflare.config.ts` and `wrangler.jsonc` are parsed, as [config.ts](config.ts) reads every
  * config, so a key is found by where it sits. A config that still calls `site()` reads the same,
@@ -46,6 +49,9 @@ export type Worker = {
 
 /** The Worker configs, cf's first, then wrangler's. */
 export const CONFIGS = ["cloudflare.config.ts", "wrangler.jsonc", "wrangler.toml"];
+
+// What builds a Worker from a config with no `entrypoint`, so a repository with it is an app.
+const ADAPTER = "@sveltejs/adapter-cloudflare";
 
 // What runs craftz's deploy, in a repository and in craftz itself.
 const DEPLOYS = [
@@ -105,7 +111,12 @@ export function worker(files: Record<string, string | undefined>): Worker | unde
     if (!config || !name) continue;
     const routes = (config["routes"] ?? []) as { pattern?: unknown }[];
     const named = string(config.assets?.directory);
-    const pkg = JSON.parse(files["package.json"] || "{}") as { scripts?: Record<string, string> };
+    const pkg = JSON.parse(files["package.json"] || "{}") as {
+      scripts?: Record<string, string>;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const builds = !!(pkg.dependencies?.[ADAPTER] ?? pkg.devDependencies?.[ADAPTER]);
     return {
       file,
       name,
@@ -114,7 +125,8 @@ export function worker(files: Record<string, string | undefined>): Worker | unde
       previewUrls: (config["previewUrls"] ?? config["preview_urls"]) !== false,
       directory: shipped(pkg.scripts?.["ship"]) ?? named,
       namesFolder: file === "cloudflare.config.ts" && named !== undefined,
-      deploys: file === "cloudflare.config.ts" && !config["entrypoint"] ? "static" : "app",
+      deploys:
+        file === "cloudflare.config.ts" && !config["entrypoint"] && !builds ? "static" : "app",
     };
   }
   return undefined;

@@ -104,7 +104,7 @@ A new craftz brings its rules, and the versions of the tools it was tested with.
 pnpm craftz deploy .prose
 ```
 
-`craftz deploy` deploys the site the folder has built, and a site's `ship` script runs it, which is the Worker's deploy command. For a `cloudflare.config.ts`, it uploads the folder named after `deploy`, as `cf deploy` takes it, sending only the files Cloudflare doesn't have, then writes the Worker's domains and turns its other addresses off. It needs `CLOUDFLARE_API_TOKEN`, which Workers Builds sets, and `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. A `wrangler.toml` runs `wrangler deploy`, which an app is on.
+`craftz deploy` deploys the site the folder has built, and a site's `ship` script runs it, which is the Worker's deploy command. For a `cloudflare.config.ts`, it uploads the folder named after `deploy`, as `cf deploy` takes it, sending only the files Cloudflare doesn't have, then writes the Worker's domains and turns its other addresses off. It needs `CLOUDFLARE_API_TOKEN`, which Workers Builds sets, and `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. An app, a `cloudflare.config.ts` with SvelteKit's Cloudflare adapter, runs `cf deploy --prebuilt` on the Build Output the adapter wrote, and a `wrangler.toml` runs `wrangler deploy`. Either is the repository's own, and takes no folder.
 
 ## Pull requests
 

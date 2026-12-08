@@ -94,12 +94,16 @@ function target(dir: string): Target {
  * # Deploy
  *
  * Deploys a site that's already built, as its `ship` script, which the Worker's deploy command
- * runs. The tool follows from the Worker config's file, since each tool reads only its own.
+ * runs.
  *
  * A static site's folder, named after `deploy` as `cf deploy` takes it, is uploaded by craftz
  * itself to the Worker its `cloudflare.config.ts` states ([deploy.ts](deploy.ts)). So the site
- * installs no Cloudflare tool. An app's `wrangler.toml` runs `wrangler deploy`, the
- * repository's own dependency, so the version the rules check is the one that deploys.
+ * installs no Cloudflare tool.
+ *
+ * An app runs its own tool, so the version the rules check is the one that deploys. With
+ * `cloudflare.config.ts`, that's `cf deploy --prebuilt`, which takes the Build Output that
+ * SvelteKit's adapter wrote in `verify`, so `ship` never builds. With a wrangler config, it's
+ * `wrangler deploy`. Either names its own files, so an app's `ship` names no folder.
  */
 async function deploy(dir: string, folder: string | undefined): Promise<number> {
   const site = workerIn(dir);
@@ -107,7 +111,7 @@ async function deploy(dir: string, folder: string | undefined): Promise<number> 
     console.error(`craftz deploy: ${dir} has no Worker config, so there's nothing to deploy.`);
     return 1;
   }
-  if (site.file === "cloudflare.config.ts") {
+  if (site.deploys === "static") {
     if (!folder) {
       console.error("craftz deploy: name the folder to upload, as in craftz deploy dist.");
       return 1;
@@ -121,19 +125,21 @@ async function deploy(dir: string, folder: string | undefined): Promise<number> 
       return 1;
     }
   }
+  const [tool, ...args] =
+    site.file === "cloudflare.config.ts" ? ["cf", "deploy", "--prebuilt"] : ["wrangler", "deploy"];
   if (folder) {
-    console.error(`craftz deploy: ${site.name} is in ${site.file}, whose folder wrangler reads.`);
+    console.error(`craftz deploy: ${site.name} is an app, whose files ${tool} finds itself.`);
     return 1;
   }
-  const bin = join(dir, "node_modules", ".bin", "wrangler");
+  const bin = join(dir, "node_modules", ".bin", tool);
   if (!existsSync(bin)) {
     console.error(
-      `craftz deploy: ${site.name} is in ${site.file}, so it needs wrangler installed.`,
+      `craftz deploy: ${site.name} is an app in ${site.file}, so it needs ${tool} installed.`,
     );
     return 1;
   }
-  console.log(`craftz deploy: ${site.name}, from ${site.file}, with wrangler deploy`);
-  return spawnSync(bin, ["deploy"], { cwd: dir, stdio: "inherit" }).status ?? 1;
+  console.log(`craftz deploy: ${site.name}, from ${site.file}, with ${[tool, ...args].join(" ")}`);
+  return spawnSync(bin, args, { cwd: dir, stdio: "inherit" }).status ?? 1;
 }
 
 // Prints what's live for a repository, and returns whether anything has failed.
