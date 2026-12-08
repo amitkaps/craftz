@@ -74,11 +74,26 @@
   "packageManager": "pnpm@12.26.0",
   "craftz": {
     "size": {
-      "complexity": 5,
-      "max-lines-per-function": 15,
-      "max-depth": 0,
-      "max-params": 4,
-      "max-lines": 7
+      "complexity": {
+        "target": 20,
+        "over": 5
+      },
+      "function": {
+        "target": 50,
+        "over": 15
+      },
+      "depth": {
+        "target": 4,
+        "over": 0
+      },
+      "params": {
+        "target": 4,
+        "over": 4
+      },
+      "file": {
+        "target": 300,
+        "over": 7
+      }
     }
   }
 }

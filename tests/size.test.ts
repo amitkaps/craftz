@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { here, type Pkg } from "../src/reference.ts";
 import { RULES } from "../src/rules.ts";
 import { checkFolder } from "../src/survey.ts";
-import { MEASURES, lowered, recorded, sizeDrift, sizesIn } from "../src/size.ts";
+import { MEASURES, NONE, lowered, recorded, sizeDrift, sizesIn } from "../src/size.ts";
 
 // A function with `count` parameters.
 const params = (name: string, count: number) =>
@@ -41,8 +41,8 @@ test("oxlint finds the places past each target, and a test file may be long", ()
     "fixtures/wide.ts": params("ignored", 6),
   });
   const sizes = sizesIn(dir, ["fixtures/**"]);
-  expect(sizes?.["max-params"]).toEqual([`src/wide.ts:1`]);
-  expect(sizes?.["max-lines"]).toEqual([`src/long.ts:301`]);
+  expect(sizes?.["params"]).toEqual([`src/wide.ts:1`]);
+  expect(sizes?.["file"]).toEqual([`src/long.ts:301`]);
   expect(sizes?.["complexity"]).toEqual([]);
   // A folder with no code has nothing past a target.
   const empty = sizesIn(repository({}));
@@ -51,11 +51,10 @@ test("oxlint finds the places past each target, and a test file may be long", ()
 
 test("a record only goes down, and a count over it names each place", () => {
   const sizes = {
-    ...Object.fromEntries(MEASURES.map((it) => [it.rule, []])),
-    "max-params": ["a.ts:1", "b.ts:2"],
+    ...Object.fromEntries(MEASURES.map((it) => [it.name, []])),
+    params: ["a.ts:1", "b.ts:2"],
   };
-  const at = (params: number) =>
-    Object.fromEntries(MEASURES.map((it) => [it.rule, it.rule === "max-params" ? params : 0]));
+  const at = (params: number) => ({ ...NONE, params: { target: 4, over: params } });
   expect(sizeDrift(sizes, at(2))).toEqual([]);
   expect(sizeDrift(sizes, at(1))).toEqual([
     "has 2 functions with over 4 parameters, over the 1 recorded: a.ts:1, b.ts:2",
@@ -66,10 +65,20 @@ test("a record only goes down, and a count over it names each place", () => {
   expect(lowered(sizes, at(3))).toEqual(at(2));
   expect(lowered(sizes, at(1))).toEqual(at(1));
   expect(lowered(sizes, {})).toEqual(at(2));
-  // What isn't a count of a measure is named, so a typo doesn't pass unread.
-  expect(recorded({ "max-param": 1 })).toBe("craftz.size.max-param isn't a measure");
-  expect(recorded({ "max-params": -1 })).toBe("craftz.size.max-params isn't a count");
-  expect(recorded([])).toBe("craftz.size isn't an object of counts");
+  // A count against another target is counted again, up or down.
+  const before = { ...at(1), params: { target: 5, over: 1 } };
+  expect(sizeDrift(sizes, before)).toEqual([
+    "records params against a target of 5, not 4: `craftz fix` records it again",
+  ]);
+  expect(lowered(sizes, before)).toEqual(at(2));
+  // What isn't a measure's target and count is named, so a typo doesn't pass unread.
+  expect(recorded(at(2))).toEqual(at(2));
+  expect(recorded({ param: { target: 4, over: 1 } })).toBe("craftz.size.param isn't a measure");
+  expect(recorded({ params: 1 })).toBe("craftz.size.params isn't a target and a count over it");
+  expect(recorded({ params: { target: 4, over: -1 } })).toBe(
+    "craftz.size.params isn't a target and a count over it",
+  );
+  expect(recorded([])).toBe("craftz.size isn't an object of measures");
 });
 
 test("tools-size checks a folder, and its fix records the counts", async () => {
@@ -86,7 +95,10 @@ test("tools-size checks a folder, and its fix records the counts", async () => {
   const fix = RULES.find((r) => r.id === "tools-size")?.fix;
   if (fix?.in === "files") fix.apply(dir, here);
   const read = () => (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Pkg).craftz;
-  expect(read()?.size).toMatchObject({ "max-params": 1, complexity: 0 });
+  expect(read()?.size).toMatchObject({
+    params: { target: 4, over: 1 },
+    complexity: { target: 20, over: 0 },
+  });
   expect(await size()).toEqual([]);
   // A second wide function fails the check, and the fix leaves the record where it was.
   writeFileSync(join(dir, "src/wider.ts"), params("wider", 6));
@@ -94,5 +106,5 @@ test("tools-size checks a folder, and its fix records the counts", async () => {
     "has 2 functions with over 4 parameters, over the 1 recorded: src/wide.ts:1, src/wider.ts:1",
   ]);
   if (fix?.in === "files") fix.apply(dir, here);
-  expect(read()?.size).toMatchObject({ "max-params": 1 });
+  expect(read()?.size).toMatchObject({ params: { target: 4, over: 1 } });
 });
