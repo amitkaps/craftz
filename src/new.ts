@@ -151,9 +151,13 @@ function viteConfig(shape: Shape): string {
     ...(shape.site && !shape.package ? ["builds the site"] : []),
     "checks it",
   ]);
-  const why = [
+  // The summary stays short, and how each part builds goes below it, since a summary holds 60
+  // words at most.
+  const summary = [
     `One Vite+ config ${what}.`,
     "The format and lint are the ones the rules ask every config to write out.",
+  ];
+  const detail = [
     ...(shape.package
       ? [
           "`vp pack` writes ESM for Node, with its types from Oxc, and runs publint, which fails the build on a package npm would serve badly.",
@@ -180,7 +184,7 @@ function viteConfig(shape: Shape): string {
   return `/** @prose
  * # ${shape.package || shape.site ? "The build" : "The checks"}
  *
- * ${wrapped(why.join(" ")).join("\n * ")}
+ * ${[summary, detail].map((paragraph) => wrapped(paragraph.join(" ")).join("\n * ")).join("\n *\n * ")}
  */
 import { defineConfig } from "vite-plus";
 

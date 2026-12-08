@@ -189,8 +189,8 @@ importers:
         specifier: 0.10.0
         version: 0.10.0
       '@amitkaps/prose':
-        specifier: 0.14.1
-        version: 0.14.1
+        specifier: 0.15.0
+        version: 0.15.0
       '@mdn/browser-compat-data':
         specifier: ^8.1.12
         version: 8.1.12
@@ -217,9 +217,9 @@ packages:
     engines: {node: '>=26.13.1'}
     hasBin: true
 
-  '@amitkaps/prose@0.14.1':
-    resolution: {integrity: sha512-C7nDtaeD2+8NlBnH56LNv5szwAJZYLjpwzLq2bB3MG3Uyfhzy9bLI9GlErGm0O1LqJ2JPMPUDLVJP818eyHb4w==}
-    engines: {node: '>=26.13.1'}
+  '@amitkaps/prose@0.15.0':
+    resolution: {integrity: sha512-T4+9vNvFjkGDcLNviKDXQbIgAGG+xkSsMyXyiBVX8yJy7IY8uAmC5w9J5gjQeBRtFj0LgkpVh3Pw3m0vI800Ag==}
+    engines: {node: '>=26.14.0'}
     hasBin: true
 
   '@babel/code-frame@7.29.17':
@@ -1164,7 +1164,7 @@ snapshots:
 
   '@amitkaps/markz@0.10.0': {}
 
-  '@amitkaps/prose@0.14.1': {}
+  '@amitkaps/prose@0.15.0': {}
 
   '@babel/code-frame@7.29.17':
     dependencies:

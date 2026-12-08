@@ -284,7 +284,7 @@ Every `main` takes changes the same way. Work happens in a pull request, `ci` pa
 
 GitHub Actions runs one job, `ci`, on each pull request. A repository with browser tests adds `browser`, and a package adds `label`.
 
-- **`ci`** installs with a frozen lockfile, restores Vite+'s task cache and Vitest's module cache, and runs `pnpm run verify`. Then it runs `prose style` on the changed files, as advice that never fails. It doesn't run again on `main`, since the merge is the tree `ci` passed.
+- **`ci`** installs with a frozen lockfile, restores Vite+'s task cache and Vitest's module cache, and runs `pnpm run verify`. It doesn't run again on `main`, since the merge is the tree `ci` passed.
 - **`label`**, in a package, checks the pull request has one [release-notes label](#release-notes), and runs again when a label changes.
 - **`verify` takes 30 seconds or less on CI.** A repository with more to check makes its checks faster, not the target larger. One over passes, `craftz status` notes it, and the lessons say why it stays over. The step stops at 8 minutes and the job at 10. The stop guards against a hang and isn't the target. A change that reaches every test runs them beside `check` and `build` on two cores, so the stop sits above that run, with room for a run that misses the cache.
 - **`browser`** runs `pnpm run test:browser` once for each merge to `main`, and by hand with `workflow_dispatch`. A package also calls it from its release, so a browser break stops the release. It installs only Chromium's headless shell, and runs `@playwright/test` at [the reference's version](#tools-playwright). Its target is 2 minutes. The step stops at 8 minutes and the job at 10, above a broad change's run, as for `verify`.
@@ -301,7 +301,7 @@ A package is any repository whose `package.json` isn't private, like markz, pros
 - [`releases-types`]{#releases-types}: a package's `pack` sets `dts: { generator: "oxc" }`, so `vp pack` writes the `.d.ts` files and fails on an export whose type isn't written out. A package has no `typescript` dependency.
 - [`releases-bundled`]{#releases-bundled}: our own packages bundle markz as a dev dependency, rather than depend on it. Each then releases on its own, and taking a new markz takes a release.
 
-Before a release, run `pnpm prose style` and fix what it finds, where the rewrite reads better, in a pull request of its own. The release then ships text that reads as well as the code works. To release, run `pnpm craftz release X.Y.Z --notes "…"`, with what to change when upgrading as the notes. Merging the pull request it opens is the release. The workflow runs `verify`, stages the tarball on npm, tags the commit and publishes a GitHub Release. The owner then approves the staged version with 2FA, so a merge alone can't reach users.
+To release, run `pnpm craftz release X.Y.Z --notes "…"`, with what to change when upgrading as the notes. Merging the pull request it opens is the release. The workflow runs `verify`, stages the tarball on npm, tags the commit and publishes a GitHub Release. The owner then approves the staged version with 2FA, so a merge alone can't reach users.
 
 ### Release notes
 
