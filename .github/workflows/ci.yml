@@ -13,11 +13,6 @@
 # guards against a hang, and it isn't `verify`'s target.
 # [The rules](https://craftz.amitkaps.com/docs/rules.md#ci) state both. A `verify` over the target
 # but under the limit passes, and `craftz status` notes it.
-#
-# On a pull request, `prose style` also gives its advice on the files the pull request changed,
-# shown beside their lines. An agent that opens one without `pnpm pr` sees it there. It's advice,
-# so it never fails. It runs after `verify`, since prose's own `prose` is the build `verify`
-# writes, and it runs when `verify` fails too.
 name: CI
 
 on:
@@ -69,7 +64,3 @@ jobs:
       - name: Verify
         timeout-minutes: 8
         run: pnpm run verify
-
-      - name: Style
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: pnpm prose style --since HEAD^1

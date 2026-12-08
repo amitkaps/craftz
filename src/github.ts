@@ -262,11 +262,13 @@ export type WorkflowRun = {
 /** @prose
  * # A workflow that couldn't start
  *
- * When GitHub Actions can't start a workflow, as in an outage, the run ends at once with no job,
- * so it reports no check. A pull request then waits for a required check that never comes, and
- * reading the checks alone, `gone` said only that it hadn't merged yet. So such a run counts as a
- * failed check, named for its workflow, with the run that `gh run rerun` takes. A run counts by
- * its latest attempt, so one that a rerun started is no longer a failure.
+ * A run GitHub Actions couldn't start counts as a failed check, named for its workflow, with the
+ * run that `gh run rerun` takes. A run counts by its latest attempt, so one that a rerun started
+ * is no longer a failure.
+ *
+ * Such a run, as in an outage, ends at once with no job, so it reports no check. A pull request
+ * then waits for a required check that never comes. Reading the checks alone, `gone` said only
+ * that it hadn't merged yet.
  */
 export const stalledIn = (runs: WorkflowRun[]): Check[] =>
   runs
