@@ -25,8 +25,8 @@ export const RULED: Config = {
     // Each rule beyond oxlint's correctness category earned its place in a trial across the
     // repositories from 2026-11-21. In nearly three weeks the only disable comments were two
     // for `no-deprecated`, so none of them is noise.
-    rules: Object.fromEntries(
-      [
+    rules: Object.fromEntries([
+      ...[
         "no-empty",
         "no-case-declarations",
         "import/no-empty-named-blocks",
@@ -52,14 +52,20 @@ export const RULED: Config = {
           "no-unsafe-return",
           "no-unsafe-argument",
           "use-unknown-in-catch-callback-variable",
-          "switch-exhaustiveness-check",
           "no-unsafe-assignment",
           "no-unsafe-member-access",
           "no-unsafe-call",
           "no-unnecessary-type-parameters",
         ].map((rule) => `typescript/${rule}`),
-      ].map((rule) => [rule, "error"]),
-    ),
+      ].map((rule): [string, unknown] => [rule, "error"]),
+      // A `switch` over a union names every case or has a `default`, which says the rest are
+      // handled alike. Without the option a `default` doesn't count, so a switch over a parser's
+      // node types would list twenty cases it doesn't handle.
+      [
+        "typescript/switch-exhaustiveness-check",
+        ["error", { considerDefaultExhaustiveForUnions: true }],
+      ],
+    ]),
   },
   // Naming `exclude` replaces Vitest's own, so its two stay. A worktree an agent works in sits
   // under `.claude/worktrees/` with a copy of the tests, which an include like `**/*.test.ts`

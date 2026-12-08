@@ -353,7 +353,7 @@ test("a config writes out the format and lint the rules set, and the fix writes 
     }
     return readFileSync(join(dir, "vite.config.ts"), "utf8");
   };
-  const LINT = RULED["lint"] as { rules: Record<string, string> };
+  const LINT = RULED["lint"] as { rules: Record<string, unknown> };
   const rules = written(LINT.rules);
   const ruled = config(`fmt: { proseWrap: "never" },\n\n  lint: ${written(LINT)},`);
   expect(drift("tools-fmt", ruled)).toEqual([]);
@@ -367,7 +367,7 @@ test("a config writes out the format and lint the rules set, and the fix writes 
     'lint.categories.correctness isn\'t "error"',
     "lint.options.typeAware isn't true",
     "lint.options.typeCheck isn't true",
-    ...Object.keys(LINT.rules).map((rule) => `lint.rules.${rule} isn't "error"`),
+    ...Object.entries(LINT.rules).map(([rule, it]) => `lint.rules.${rule} isn't ${written(it)}`),
   ]);
   // A repository adds the plugins its own lint rules need, and the rule asks only for its three.
   const more = ruled.replace('"import"]', '"import", "react"]');
@@ -404,12 +404,17 @@ test("a config writes out the format and lint the rules set, and the fix writes 
 });
 
 test("the values the fix writes are spelled as oxfmt formats them", async () => {
-  // oxfmt keeps an object on one line where it fits in 100 columns, and puts each key on its own
-  // line where it doesn't.
+  // oxfmt keeps an object or a list on one line where it fits in 100 columns, and puts each key
+  // or entry on its own line where it doesn't.
   const laid = (key: string, value: unknown, indent: string): string[] => {
     const line = `${indent}${keyed(key)}: ${written(value)},`;
-    if (line.length <= 100 || typeof value !== "object" || value === null || Array.isArray(value))
-      return [line];
+    if (line.length <= 100 || typeof value !== "object" || value === null) return [line];
+    if (Array.isArray(value))
+      return [
+        `${indent}${keyed(key)}: [`,
+        ...value.map((it) => `${indent}  ${written(it)},`),
+        `${indent}],`,
+      ];
     return [
       `${indent}${keyed(key)}: {`,
       ...Object.entries(value).flatMap(([inner, it]) => laid(inner, it, `${indent}  `)),
