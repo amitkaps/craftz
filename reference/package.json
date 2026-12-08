@@ -6,7 +6,7 @@
     "dev": "prose",
     "build": "vp build",
     "preview": "vp preview",
-    "check": "vp check && pnpm prose check && pnpm craftz check",
+    "check": "vp check --continue-on-error && pnpm prose check && pnpm craftz check",
     "fix": "vp check --fix",
     "test": "vp test --run",
     "verify": "vp run --log grouped all",

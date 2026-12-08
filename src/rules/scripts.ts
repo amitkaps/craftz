@@ -45,6 +45,9 @@ function notGenerator(pkg: Pkg, step: string): string | undefined {
   return undefined;
 }
 export const PROSE = "@amitkaps/prose";
+// `vp check` runs format, lint and types, and stops at the first that fails unless told not to,
+// so a formatting issue hid the lint and type errors behind it.
+export const VP_CHECK = "vp check --continue-on-error";
 // What `check` runs after `vp check`. prose's own repository builds its command line before it
 // can check, so its prose check is a task of its own.
 export const checkedBy = (pkg: Pkg): string[] =>
@@ -173,22 +176,27 @@ export const SCRIPT_RULES: Rule[] = [
     check: ({ pkg, vitePlus }) => {
       const check = pkg.scripts?.check;
       if (!vitePlus || !check) return undefined;
-      return drifted(
-        ["vp check", ...checkedBy(pkg)]
+      const bare = steps(check).includes("vp check");
+      return drifted([
+        ...(bare ? ["check runs vp check without --continue-on-error"] : []),
+        ...[...(bare ? [] : [VP_CHECK]), ...checkedBy(pkg)]
           .filter((step) => !steps(check).includes(step))
           .map((step) => `check doesn't run ${step}`),
-      );
+      ]);
     },
     fix: {
       in: "files",
-      // Each missing step but vp check goes last, after a framework's own checker.
+      // A bare vp check gains the flag where it stands. Each other missing step goes last, after a
+      // framework's own checker.
       apply: (dir) => {
         const pkg = readPkg(dir);
         const check = pkg.scripts?.check;
         if (!check || !onVitePlus(pkg)) return;
-        const missing = checkedBy(pkg).filter((step) => !steps(check).includes(step));
-        if (!missing.length) return;
-        pkg.scripts = { ...pkg.scripts, check: [check, ...missing].join(" && ") };
+        const kept = steps(check).map((step) => (step === "vp check" ? VP_CHECK : step));
+        const missing = checkedBy(pkg).filter((step) => !kept.includes(step));
+        const next = [...kept, ...missing].join(" && ");
+        if (next === steps(check).join(" && ")) return;
+        pkg.scripts = { ...pkg.scripts, check: next };
         writePkg(dir, pkg);
       },
     },

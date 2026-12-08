@@ -27,7 +27,7 @@
   "scripts": {
     "dev": "vp pack --watch",
     "build": "vp pack",
-    "check": "vp check && pnpm prose check && pnpm craftz check",
+    "check": "vp check --continue-on-error && pnpm prose check && pnpm craftz check",
     "test": "vp test --run",
     "outline": "prose outline",
     "site": "prose build",
