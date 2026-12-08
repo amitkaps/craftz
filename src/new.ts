@@ -44,6 +44,7 @@ import { writeSettings } from "./apply.ts";
 import { runBlock } from "./edit.ts";
 import { writeOutline } from "./gone.ts";
 import { type Config, RULED, written } from "./ruled.ts";
+import { MEASURES } from "./size.ts";
 import { type Run } from "./upgrade.ts";
 import { type FormatConfig, format } from "vite-plus/fmt";
 
@@ -70,6 +71,8 @@ async function packageJson(name: string, shape: Shape, description: string): Pro
     Object.fromEntries(tools.map((tool) => [tool, reference.devDependencies[tool]]));
   const scripts = (...names: string[]) =>
     Object.fromEntries(names.map((script) => [script, reference.scripts[script]]));
+  // Its first code is the few files `write` makes, which are past no size target.
+  const craftz = { size: Object.fromEntries(MEASURES.map((it) => [it.rule, 0])) };
   const devDependencies = {
     "@amitkaps/craftz": npm(CRAFTZ),
     "@amitkaps/prose": npm("@amitkaps/prose"),
@@ -86,7 +89,7 @@ async function packageJson(name: string, shape: Shape, description: string): Pro
         }
       : scripts("check", "test", "verify");
     return JSON.stringify(
-      { name, private: true, description, type: "module", scripts: built, devDependencies },
+      { name, private: true, description, type: "module", scripts: built, devDependencies, craftz },
       null,
       2,
     );
@@ -112,6 +115,7 @@ async function packageJson(name: string, shape: Shape, description: string): Pro
         ...(shape.site ? scripts("site", "ship") : {}),
       },
       devDependencies,
+      craftz,
     },
     null,
     2,
