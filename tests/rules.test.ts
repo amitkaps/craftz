@@ -911,6 +911,37 @@ test("a site's Worker is written as cf's config is, and the survey reads its fol
   });
 });
 
+test("a cloudflare.config.ts with SvelteKit's adapter is an app, which ships no folder", () => {
+  const config = `export default { worker: { name: "x", domains: ["x.amitkaps.com"] } };\n`;
+  const pkg = (deps: Record<string, string>, ship: string) =>
+    JSON.stringify({ devDependencies: deps, scripts: { ship } });
+  const app = worker({
+    "cloudflare.config.ts": config,
+    "package.json": pkg({ "@sveltejs/adapter-cloudflare": "10.0.0" }, "craftz deploy"),
+  });
+  expect(app).toMatchObject({ deploys: "app", directory: undefined });
+  const ship = (files: Record<string, string>) => {
+    const repo = { files, pkg: JSON.parse(files["package.json"]!), worker: worker(files) };
+    return RULES.find((r) => r.id === "scripts-ship")?.check(repo as unknown as Repo)?.drift;
+  };
+  expect(
+    ship({
+      "cloudflare.config.ts": config,
+      "package.json": pkg({ "@sveltejs/adapter-cloudflare": "10.0.0" }, "craftz deploy"),
+    }),
+  ).toEqual([]);
+  // Cloudflare's plugin alone leaves it static, for cloudflare-static to take out.
+  expect(
+    worker({
+      "cloudflare.config.ts": config,
+      "package.json": pkg({ "@cloudflare/vite-plugin": "2.0.0" }, "craftz deploy dist"),
+    }),
+  ).toMatchObject({ deploys: "static", directory: "dist" });
+  expect(
+    ship({ "cloudflare.config.ts": config, "package.json": pkg({}, "craftz deploy") }),
+  ).toEqual(["ship is craftz deploy, which names no folder, as in craftz deploy dist"]);
+});
+
 test("a ship script names its folder after craftz deploy", () => {
   expect(shipped("craftz deploy .prose")).toBe(".prose");
   expect(shipped("node src/cli.ts deploy site/dist")).toBe("site/dist");
