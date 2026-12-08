@@ -125,7 +125,7 @@ test("a hold lets a holdable rule's warning pass, with its reason", () => {
   const original = readFileSync(file, "utf8");
   const pkg = JSON.parse(original) as {
     devDependencies: Record<string, string>;
-    craftz?: { hold?: Record<string, string>; size?: unknown };
+    craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
   };
   try {
     pkg.devDependencies["@types/node"] = "25.9.3";
@@ -165,7 +165,7 @@ test("a hold under a rule's old id still holds, and fix renames it", () => {
   const original = readFileSync(file, "utf8");
   const pkg = JSON.parse(original) as {
     devDependencies: Record<string, string>;
-    craftz?: { hold?: Record<string, string>; size?: unknown };
+    craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
   };
   try {
     pkg.devDependencies["@types/node"] = "25.9.3";
@@ -195,7 +195,7 @@ test("a held rule with several differences is one line, and --all lists each", (
   const [pkgText, tsText] = [readFileSync(pkgFile, "utf8"), readFileSync(tsFile, "utf8")];
   try {
     const pkg = JSON.parse(pkgText) as {
-      craftz?: { hold?: Record<string, string>; size?: unknown };
+      craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
     };
     pkg.craftz = { ...pkg.craftz, hold: { "tools-tsconfig": "A tool writes its own." } };
     writeFileSync(pkgFile, JSON.stringify(pkg, null, 2));

@@ -99,7 +99,7 @@ export type Pkg = {
   scripts?: Record<string, string>;
   engines?: { node?: string };
   // The rules this repository holds, each with its reason, as the rules' Holds say.
-  craftz?: { hold?: Record<string, string>; size?: unknown };
+  craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
 };
 
 export const standard = JSON.parse(read(join(here, "package.json"))) as Pkg;

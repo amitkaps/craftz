@@ -73,12 +73,12 @@
   },
   "packageManager": "pnpm@12.26.0",
   "craftz": {
-    "size": {
+    "codeHealth": {
       "complexity": {
         "target": 20,
         "over": 5
       },
-      "function": {
+      "functionLoc": {
         "target": 50,
         "over": 15
       },
@@ -90,7 +90,7 @@
         "target": 4,
         "over": 4
       },
-      "file": {
+      "fileLoc": {
         "target": 300,
         "over": 7
       }
