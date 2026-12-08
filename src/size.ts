@@ -11,7 +11,7 @@
  * under a second.
  */
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { discard, temporary } from "./temp.ts";
@@ -53,15 +53,16 @@ export type Sizes = Record<string, string[]>;
 const isTest = (file: string): boolean =>
   file.split("/")[0] === "tests" || /\.(test|spec)\.[cm]?[jt]sx?$/.test(file);
 
-// The oxlint that the folder's Vite+ runs, or undefined where Vite+ isn't installed.
+// The oxlint that the folder's own Vite+ runs, or undefined where Vite+ isn't installed. pnpm links
+// a dependency into the folder's own `node_modules`, so that's where it's looked for. Node's
+// resolution would also search `NODE_PATH`, which pnpm sets for a script, and find Vite+ for a
+// folder with nothing installed.
 function oxlint(dir: string): string | undefined {
-  try {
-    const plus = createRequire(join(dir, "package.json")).resolve("vite-plus/package.json");
-    return join(dirname(createRequire(plus).resolve("oxlint/package.json")), "bin", "oxlint");
-  } catch {
-    // Not installed, which the caller reports.
-    return undefined;
-  }
+  const plus = join(dir, "node_modules", "vite-plus", "package.json");
+  if (!existsSync(plus)) return undefined;
+  // From where pnpm keeps it, since oxlint is installed beside it there, not beside the link.
+  const from = createRequire(realpathSync(plus));
+  return join(dirname(from.resolve("oxlint/package.json")), "bin", "oxlint");
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
