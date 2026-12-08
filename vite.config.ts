@@ -65,7 +65,10 @@ export default defineConfig({
       "typescript/no-unsafe-return": "error",
       "typescript/no-unsafe-argument": "error",
       "typescript/use-unknown-in-catch-callback-variable": "error",
-      "typescript/switch-exhaustiveness-check": "error",
+      "typescript/switch-exhaustiveness-check": [
+        "error",
+        { considerDefaultExhaustiveForUnions: true },
+      ],
       "typescript/no-unsafe-assignment": "error",
       "typescript/no-unsafe-member-access": "error",
       "typescript/no-unsafe-call": "error",
