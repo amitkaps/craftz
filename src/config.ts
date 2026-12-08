@@ -34,7 +34,7 @@ export function parsed(text: string): Node | undefined {
   return errors.length ? undefined : program;
 }
 
-const nodes = (value: unknown): Node[] => (Array.isArray(value) ? (value as Node[]) : []);
+export const nodes = (value: unknown): Node[] => (Array.isArray(value) ? (value as Node[]) : []);
 
 /** The object a config exports, as in `export default defineConfig({…})` or `{…}`. */
 export function exported(text: string): Node | undefined {
@@ -46,7 +46,7 @@ export function exported(text: string): Node | undefined {
   return value?.type === "ObjectExpression" ? value : undefined;
 }
 
-const keyOf = (property: Node): unknown => {
+export const keyOf = (property: Node): unknown => {
   const key = property["key"] as Node;
   return property["computed"] ? undefined : (key["name"] ?? key["value"]);
 };

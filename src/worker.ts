@@ -7,8 +7,13 @@
  * A repository deploys if it has a Cloudflare config, and the Worker's name is read from it.
  * `cloudflare.config.ts` is the one to use, and `wrangler.jsonc` and `wrangler.toml` are the ones
  * still on wrangler. Each is read for its name, its first domain, whether it turns off
- * `workers.dev` and preview URLs, the folder it serves, and what it deploys. The addresses are
- * on unless the config says otherwise.
+ * `workers.dev` and preview URLs, and what it deploys. The addresses are on unless the config says
+ * otherwise.
+ *
+ * The folder a static site serves is the one its `ship` script hands `craftz deploy`, as cf's
+ * `cf deploy ./dist` takes it, since cf's config leaves the files to the build. A config that
+ * still names it as `assets.directory` is read too, so the fix can move it
+ * ([the Cloudflare rules](rules/cloudflare.ts)).
  *
  * What it deploys is the deploy axis in [the rules](../docs/design.md#axes). A static site is a
  * `cloudflare.config.ts` with no `entrypoint`, whatever builds its files, since that's what craftz
@@ -23,6 +28,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exported, jsonc, literal } from "./config.ts";
+import { steps } from "./reference.ts";
 
 /** A repository's Worker, as its config states it. */
 export type Worker = {
@@ -31,12 +37,31 @@ export type Worker = {
   domain?: string;
   workersDev: boolean;
   previewUrls: boolean;
+  /** The folder `ship` uploads, or the one a config not yet moved names. */
   directory?: string;
+  /** Where the config still names the folder, as cf's config no longer does. */
+  namesFolder: boolean;
   deploys: "static" | "app";
 };
 
 /** The Worker configs, cf's first, then wrangler's. */
 export const CONFIGS = ["cloudflare.config.ts", "wrangler.jsonc", "wrangler.toml"];
+
+// What runs craftz's deploy, in a repository and in craftz itself.
+const DEPLOYS = [
+  ["craftz", "deploy"],
+  ["node", "src/cli.ts", "deploy"],
+];
+
+/** The folder a `ship` script hands `craftz deploy`, the word after it, or none. */
+export function shipped(ship: string | undefined): string | undefined {
+  for (const step of steps(ship ?? "")) {
+    const words = step.split(/\s+/);
+    const deploy = DEPLOYS.find((it) => it.every((word, i) => words[i] === word));
+    if (deploy && words.length === deploy.length + 1) return words[deploy.length];
+  }
+  return undefined;
+}
 
 type Config = Record<string, unknown> & { assets?: { directory?: unknown } };
 
@@ -79,13 +104,16 @@ export function worker(files: Record<string, string | undefined>): Worker | unde
     const name = string(config?.["name"]);
     if (!config || !name) continue;
     const routes = (config["routes"] ?? []) as { pattern?: unknown }[];
+    const named = string(config.assets?.directory);
+    const pkg = JSON.parse(files["package.json"] || "{}") as { scripts?: Record<string, string> };
     return {
       file,
       name,
       domain: string((config["domains"] as unknown[] | undefined)?.[0] ?? routes[0]?.pattern),
       workersDev: (config["workersDev"] ?? config["workers_dev"]) !== false,
       previewUrls: (config["previewUrls"] ?? config["preview_urls"]) !== false,
-      directory: string(config.assets?.directory),
+      directory: shipped(pkg.scripts?.["ship"]) ?? named,
+      namesFolder: file === "cloudflare.config.ts" && named !== undefined,
       deploys: file === "cloudflare.config.ts" && !config["entrypoint"] ? "static" : "app",
     };
   }
@@ -101,5 +129,5 @@ export function workerIn(dir: string): Worker | undefined {
       return "";
     }
   };
-  return worker(Object.fromEntries(CONFIGS.map((file) => [file, text(file)])));
+  return worker(Object.fromEntries([...CONFIGS, "package.json"].map((file) => [file, text(file)])));
 }

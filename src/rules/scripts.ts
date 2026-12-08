@@ -7,9 +7,9 @@
  */
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Pkg, isCraftz, readPkg, standard, read } from "../reference.ts";
+import { type Pkg, isCraftz, readPkg, standard, read, steps } from "../reference.ts";
 import { allRuns, pinsRootDirs, uncached, withCached, withRootDirs, withVerify } from "../edit.ts";
-import { workerIn } from "../worker.ts";
+import { type Worker, workerIn } from "../worker.ts";
 import type { Rule } from "../rules.ts";
 import { writePkg, drifted } from "./shared.ts";
 
@@ -31,7 +31,6 @@ export function setScript(
   pkg.scripts = { ...pkg.scripts, [name]: want };
   writePkg(dir, pkg);
 }
-export const steps = (script: string): string[] => script.split("&&").map((it) => it.trim());
 // Why a step of `fix` after `vp check --fix` isn't one of the repository's own generators, or
 // nothing when it is one. A generator is a script of the repository's own, so a name craftz
 // gives a meaning, like `test`, isn't one.
@@ -154,6 +153,12 @@ export const commandScript = (id: string, name: string): Rule => ({
     },
   },
 });
+
+/** What a site's `ship` is, with the folder a static site uploads. */
+export function shipFor(pkg: Pkg, site: Worker): string {
+  const deploy = isCraftz(pkg) ? "node src/cli.ts deploy" : "craftz deploy";
+  return site.deploys === "static" ? `${deploy} ${site.directory}` : deploy;
+}
 
 export const SCRIPT_RULES: Rule[] = [
   {
@@ -400,18 +405,34 @@ export const SCRIPT_RULES: Rule[] = [
   commandScript("scripts-pr", "pr"),
   commandScript("scripts-gone", "gone"),
   commandScript("scripts-craftz", "craftz"),
+  /** @prose
+   * # ship
+   *
+   * A static site's `ship` names the folder it uploads, as `craftz deploy .prose`, like
+   * `cf deploy ./dist`. An app's is `craftz deploy` alone, since wrangler reads its own folder.
+   * The fix writes the folder the site serves, from `ship` or from a config not yet moved.
+   */
   {
     id: "scripts-ship",
     check: ({ pkg, worker: site }) => {
       const ship = pkg.scripts?.ship;
       // A site without one is scripts-required's, and a folder with no site has nothing to ship.
       if (!site || !ship) return undefined;
-      const want = isCraftz(pkg) ? "node src/cli.ts deploy" : standardScripts.ship;
+      if (site.deploys === "static" && !site.directory) {
+        return drifted([`ship is ${ship}, which names no folder, as in craftz deploy dist`]);
+      }
+      const want = shipFor(pkg, site);
       return drifted(ship === want ? [] : [`ship is ${ship}, not ${want}`]);
     },
     fix: {
       in: "files",
-      apply: (dir, std) => setScript(dir, std, "ship", (pkg) => !isCraftz(pkg) && !!workerIn(dir)),
+      apply: (dir) => {
+        const pkg = readPkg(dir);
+        const site = workerIn(dir);
+        if (!site || (site.deploys === "static" && !site.directory)) return;
+        pkg.scripts = { ...pkg.scripts, ship: shipFor(pkg, site) };
+        writePkg(dir, pkg);
+      },
     },
   },
 ];

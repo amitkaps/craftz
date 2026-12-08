@@ -12,7 +12,17 @@
  *
  * A fix that moves repositories off an old layout is deleted once every repository is past it.
  */
-import { type Node, at, exported, literal, passedTo, properties, within } from "./config.ts";
+import {
+  type Node,
+  at,
+  exported,
+  keyOf,
+  literal,
+  nodes,
+  passedTo,
+  properties,
+  within,
+} from "./config.ts";
 import { type Config, written } from "./ruled.ts";
 
 /** @prose
@@ -109,6 +119,23 @@ function withValue(text: string, path: string[], value: unknown): string {
 /** A Vite config with each of `values` set at its path, where the path can be reached. */
 export const withValues = (vite: string, values: Config): string =>
   unlike(vite, values).reduce((text, [path, value]) => withValue(text, path, value), vite);
+
+/** A config without the key at `path`, and without the object that held it where it was the
+ *  only key, as it was where the path can't be reached. It removes the key's line, and the
+ *  comments above it, so it suits a config the formatter has laid out. */
+export function withoutKey(text: string, path: string[]): string {
+  const parent = path.length > 1 ? at(exported(text), path.slice(0, -1)) : exported(text);
+  const held = nodes(parent?.["properties"]);
+  const i = held.findIndex((it) => it.type === "Property" && keyOf(it) === path.at(-1));
+  const property = held[i];
+  if (!parent || !property) return text;
+  if (path.length > 1 && held.length === 1) return withoutKey(text, path.slice(0, -1));
+  // From after the key before it, or the brace, so the comments above it go too.
+  const previous = held[i - 1];
+  const start = previous ? previous.end + (text[previous.end] === "," ? 1 : 0) : parent.start + 1;
+  const end = property.end + (text[property.end] === "," ? 1 : 0);
+  return text.slice(0, start) + text.slice(end);
+}
 
 /** @prose
  * # Running verify

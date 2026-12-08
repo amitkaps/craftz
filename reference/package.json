@@ -10,7 +10,7 @@
     "fix": "vp check --fix",
     "test": "vp test --run",
     "verify": "vp run --log grouped all",
-    "ship": "craftz deploy",
+    "ship": "craftz deploy .prose",
     "prose": "prose",
     "outline": "prose outline",
     "site": "prose build",

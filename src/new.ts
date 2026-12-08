@@ -78,8 +78,12 @@ async function packageJson(name: string, shape: Shape, description: string): Pro
 
   if (!shape.package) {
     // The reference's site script builds its prose site, which a new site doesn't have.
+    // Vite builds it into `dist`, which `ship` uploads, where the reference's uploads `.prose`.
     const built = shape.site
-      ? scripts("dev", "build", "preview", "check", "test", "verify", "ship")
+      ? {
+          ...scripts("dev", "build", "preview", "check", "test", "verify"),
+          ship: "craftz deploy dist",
+        }
       : scripts("check", "test", "verify");
     return JSON.stringify(
       { name, private: true, description, type: "module", scripts: built, devDependencies },
@@ -166,8 +170,8 @@ function viteConfig(shape: Shape): string {
     ...(shape.site
       ? [
           shape.package
-            ? "The site is the repository read as prose, the folder `prose build` writes, so Vite doesn't build it. [cloudflare.config.ts](cloudflare.config.ts) names it, and `pnpm ship` uploads it, through `craftz deploy`."
-            : "Vite builds the site from `index.html` into `dist`, which [cloudflare.config.ts](cloudflare.config.ts) names, and `pnpm ship` uploads it, through `craftz deploy`.",
+            ? "The site is the repository read as prose, the folder `prose build` writes, so Vite doesn't build it. `pnpm ship` uploads it, as `craftz deploy .prose`, to the Worker [cloudflare.config.ts](cloudflare.config.ts) states."
+            : "Vite builds the site from `index.html` into `dist`, and `pnpm ship` uploads it, as `craftz deploy dist`, to the Worker [cloudflare.config.ts](cloudflare.config.ts) states.",
         ]
       : []),
     ...(shape.package || shape.site
@@ -229,7 +233,7 @@ Read [the docs](docs/README.md) for its design, plan and lessons. It follows [cr
 `;
 }
 
-function cloudflareConfig(name: string, internal: boolean, directory: string): string {
+function cloudflareConfig(name: string, internal: boolean): string {
   const why = internal
     ? `
  *
@@ -239,16 +243,17 @@ function cloudflareConfig(name: string, internal: boolean, directory: string): s
   return `/** @prose
  * # The Worker
  *
- * What Cloudflare runs: its name, domain and the folder it serves, its compatibility date, and
- * \`workers.dev\` and preview URLs off, so the site answers only on its domain. Keep the name
- * equal to the Worker connected to this repository in the dashboard. The build and deploy
- * commands are set on the Worker, as craftz's rules list.${why}
+ * What Cloudflare runs: its name, domain and compatibility date, and \`workers.dev\` and
+ * preview URLs off, so the site answers only on its domain. The \`ship\` script names the folder
+ * it serves.
+ *
+ * Keep the name equal to the Worker connected to this repository in the dashboard. The build and
+ * deploy commands are set on the Worker, as craftz's rules list.${why}
  */
 export default {
   worker: {
     name: "${name}",
     domains: ["${name}.amitkaps.com"],
-    assets: { directory: "${directory}" },
   },
 };
 `;
@@ -318,8 +323,7 @@ export async function write(
     "tests/README.md": "# Tests\n\nThe tests, one file for each part of [the source](../src/).\n",
   };
   if (start.site) {
-    const directory = start.package ? ".prose" : "dist";
-    files["cloudflare.config.ts"] = cloudflareConfig(name, start.internal, directory);
+    files["cloudflare.config.ts"] = cloudflareConfig(name, start.internal);
     if (!start.package) files["index.html"] = page(name, description);
   }
   for (const [file, text] of Object.entries(files)) {

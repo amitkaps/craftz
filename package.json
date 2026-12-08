@@ -32,7 +32,7 @@
     "outline": "prose outline",
     "site": "prose build",
     "verify": "vp run --log grouped all",
-    "ship": "node src/cli.ts deploy",
+    "ship": "node src/cli.ts deploy .prose",
     "fix": "vp check --fix",
     "prose": "prose",
     "pr": "node src/cli.ts pr",

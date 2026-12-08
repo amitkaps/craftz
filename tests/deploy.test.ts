@@ -27,7 +27,7 @@ function siteIn(): string {
     domains: ["x.amitkaps.com"],
     workersDev: false,
     previewUrls: false,
-    assets: { directory: ".prose", notFoundHandling: "404-page" },
+    assets: { notFoundHandling: "404-page" },
   },
 };
 `,
@@ -87,7 +87,7 @@ test("deploy uploads the files, then the Worker, its domains and its addresses",
   process.env["CLOUDFLARE_API_TOKEN"] = "token";
   process.env["CLOUDFLARE_ACCOUNT_ID"] = "account";
   const calls: Call[] = [];
-  const done = await deploy(siteIn(), cloudflare(calls));
+  const done = await deploy(siteIn(), ".prose", cloudflare(calls));
   const script = "/accounts/account/workers/scripts/x";
   expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
     `POST ${script}/assets-upload-session`,
@@ -124,15 +124,17 @@ test("an upload Cloudflare fails on its side is tried again, up to five times", 
   const uploads = (calls: Call[]) => calls.filter((call) => call.path.includes("/assets/upload"));
   const twice: Call[] = [];
   const waits: number[] = [];
-  await deploy(siteIn(), cloudflare(twice, 2), async (ms) => void waits.push(ms));
+  await deploy(siteIn(), ".prose", cloudflare(twice, 2), async (ms) => void waits.push(ms));
   expect(uploads(twice)).toHaveLength(3);
   expect(waits).toEqual([1000, 2000]);
 
   const always: Call[] = [];
-  await expect(deploy(siteIn(), cloudflare(always, 9), now)).rejects.toThrow("[10013]");
+  await expect(deploy(siteIn(), ".prose", cloudflare(always, 9), now)).rejects.toThrow("[10013]");
   expect(uploads(always)).toHaveLength(5);
 
   const refused: Call[] = [];
-  await expect(deploy(siteIn(), cloudflare(refused, 1, REFUSED), now)).rejects.toThrow("[10000]");
+  await expect(deploy(siteIn(), ".prose", cloudflare(refused, 1, REFUSED), now)).rejects.toThrow(
+    "[10000]",
+  );
   expect(uploads(refused)).toHaveLength(1);
 });

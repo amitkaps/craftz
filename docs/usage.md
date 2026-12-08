@@ -84,7 +84,7 @@ export default {
 };
 ```
 
-A static site's `cloudflare.config.ts` names its Worker, its domains and the folder it serves, as `assets.directory`: `.prose` for a prose site, and `dist` for one with an `index.html`, which Vite builds. It's cf's own format, with no import, and it writes out the compatibility date and turns `workers.dev` and preview URLs off, which `craftz check` compares with [the rules](rules.md#cloudflare-site). A site installs nothing from Cloudflare, since `craftz deploy` uploads the folder itself.
+A static site's `cloudflare.config.ts` names its Worker and its domains, and its `ship` script names the folder it serves. That's `.prose` for a prose site, and `dist` for one with an `index.html`, which Vite builds. It's cf's own format, with no import, and it writes out the compatibility date and turns `workers.dev` and preview URLs off, which `craftz check` compares with [the rules](rules.md#cloudflare-site). A site installs nothing from Cloudflare, since `craftz deploy` uploads the folder itself.
 
 ## Moving to a new craftz
 
@@ -98,13 +98,13 @@ A new craftz brings its rules, and the versions of the tools it was tested with.
 
 ## Deploying a site
 
-- [`craftz deploy`]{#deploy}: deploys the site the folder built, as its `ship` script.
+- [`craftz deploy [<folder>]`]{#deploy}: deploys a built site, uploading a static site's folder, as its `ship` script runs it.
 
 ```sh
-pnpm craftz deploy
+pnpm craftz deploy .prose
 ```
 
-`craftz deploy` deploys the site the folder has built, and a site's `ship` script runs it, which is the Worker's deploy command. For a `cloudflare.config.ts`, it uploads the folder the config names, sending only the files Cloudflare doesn't have, then writes the Worker's domains and turns its other addresses off. It needs `CLOUDFLARE_API_TOKEN`, which Workers Builds sets, and `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. A `wrangler.toml` runs `wrangler deploy`, which an app is on.
+`craftz deploy` deploys the site the folder has built, and a site's `ship` script runs it, which is the Worker's deploy command. For a `cloudflare.config.ts`, it uploads the folder named after `deploy`, as `cf deploy` takes it, sending only the files Cloudflare doesn't have, then writes the Worker's domains and turns its other addresses off. It needs `CLOUDFLARE_API_TOKEN`, which Workers Builds sets, and `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. A `wrangler.toml` runs `wrangler deploy`, which an app is on.
 
 ## Pull requests
 

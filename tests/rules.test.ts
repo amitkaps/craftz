@@ -16,7 +16,9 @@ import { RENAMED, betas, RULES } from "../src/rules.ts";
 import { RULED, written } from "../src/ruled.ts";
 import { type FormatConfig, format } from "vite-plus/fmt";
 import { partNames, parts, printed, printedPart, stated } from "../src/stated.ts";
-import { CRAFTZ, type Pkg, VERSIONS, here, standard } from "../src/reference.ts";
+import { CRAFTZ, type Pkg, VERSIONS, here, readPkg, standard } from "../src/reference.ts";
+import { shipped } from "../src/worker.ts";
+import { withoutKey } from "../src/edit.ts";
 import { rulesetFor } from "../src/settings.ts";
 import { checks, type Repo, worker } from "../src/survey.ts";
 
@@ -864,9 +866,10 @@ test("a doc's link into the rules names an id they have", () => {
   ]);
 });
 
-test("a site's Worker is written as cf's config is, which the survey reads with its folder", () => {
+test("a site's Worker is written as cf's config is, and the survey reads its folder from ship", () => {
+  const pkg = JSON.stringify({ scripts: { ship: "craftz deploy .prose" } });
   const drift = (text: string) => {
-    const files = { "cloudflare.config.ts": text };
+    const files = { "cloudflare.config.ts": text, "package.json": pkg };
     const repo = { files, worker: worker(files) } as unknown as Repo;
     return RULES.find((r) => r.id === "cloudflare-site")?.check(repo)?.drift;
   };
@@ -877,7 +880,6 @@ test("a site's Worker is written as cf's config is, which the survey reads with 
     domains: ["x.amitkaps.com"],
     workersDev: false,
     previewUrls: false,
-    assets: { directory: ".prose" },
   },
 };
 `;
@@ -888,18 +890,40 @@ test("a site's Worker is written as cf's config is, which the survey reads with 
   expect(drift(config.replace("    workersDev: false,\n", ""))).toEqual([
     "worker.workersDev isn't false",
   ]);
-  expect(worker({ "cloudflare.config.ts": config })).toMatchObject({
+  expect(worker({ "cloudflare.config.ts": config, "package.json": pkg })).toMatchObject({
     domain: "x.amitkaps.com",
     workersDev: false,
     previewUrls: false,
     directory: ".prose",
+    namesFolder: false,
     deploys: "static",
+  });
+  // cf 1.0's config has no assets.directory, so one that still names it drifts, and is read until
+  // the fix moves it.
+  const named = config.replace(
+    "    previewUrls: false,\n",
+    '    previewUrls: false,\n    assets: { directory: "dist" },\n',
+  );
+  expect(drift(named)).toEqual(["names its folder as assets.directory, which ship names now"]);
+  expect(worker({ "cloudflare.config.ts": named })).toMatchObject({
+    directory: "dist",
+    namesFolder: true,
   });
 });
 
-test("the fix writes the Worker's date and addresses in", () => {
+test("a ship script names its folder after craftz deploy", () => {
+  expect(shipped("craftz deploy .prose")).toBe(".prose");
+  expect(shipped("node src/cli.ts deploy site/dist")).toBe("site/dist");
+  expect(shipped("pnpm run build && craftz deploy dist")).toBe("dist");
+  expect(shipped("craftz deploy")).toBeUndefined();
+  expect(shipped("craftz deploy a b")).toBeUndefined();
+  expect(shipped(undefined)).toBeUndefined();
+});
+
+test("the fix writes the Worker's date and addresses in, and moves its folder to ship", () => {
   const dir = tmp("craftz-site-");
   const file = join(dir, "cloudflare.config.ts");
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { ship: "craftz deploy" } }));
   writeFileSync(
     file,
     `/** A comment. */
@@ -908,18 +932,22 @@ export default {
   worker: {
     name: "x",
     domains: ["x.amitkaps.com"],
-    assets: { directory: ".prose" },
+    assets: { directory: "dist" },
   },
 };
 `,
   );
   const rule = RULES.find((r) => r.id === "cloudflare-site");
-  const files = () => ({ "cloudflare.config.ts": readFileSync(file, "utf8") });
+  const files = () => ({
+    "cloudflare.config.ts": readFileSync(file, "utf8"),
+    "package.json": readFileSync(join(dir, "package.json"), "utf8"),
+  });
   const repo = () => ({ files: files(), worker: worker(files()) }) as unknown as Repo;
   expect(rule?.check(repo())?.drift).toEqual([
     `worker.compatibilityDate isn't "${COMPATIBILITY_DATE}"`,
     "worker.workersDev isn't false",
     "worker.previewUrls isn't false",
+    "names its folder as assets.directory, which ship names now",
   ]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(readFileSync(file, "utf8")).toBe(`/** A comment. */
@@ -928,14 +956,45 @@ export default {
   worker: {
     name: "x",
     domains: ["x.amitkaps.com"],
-    assets: { directory: ".prose" },
     compatibilityDate: "${COMPATIBILITY_DATE}",
     workersDev: false,
     previewUrls: false,
   },
 };
 `);
+  expect(readPkg(dir).scripts?.ship).toBe("craftz deploy dist");
   expect(rule?.check(repo())?.drift).toEqual([]);
+});
+
+test("removing a key keeps the keys beside it, and drops the comments above it", () => {
+  const config = `export default {
+  worker: {
+    assets: {
+      directory: ".prose",
+      // Serve the 404 page.
+      notFoundHandling: "404-page",
+    },
+  },
+};
+`;
+  expect(withoutKey(config, ["worker", "assets", "directory"])).toBe(`export default {
+  worker: {
+    assets: {
+      // Serve the 404 page.
+      notFoundHandling: "404-page",
+    },
+  },
+};
+`);
+  expect(withoutKey(config, ["worker", "assets", "notFoundHandling"])).toBe(`export default {
+  worker: {
+    assets: {
+      directory: ".prose",
+    },
+  },
+};
+`);
+  expect(withoutKey(config, ["worker", "nothing"])).toBe(config);
 });
 
 test("a static site installs nothing of Cloudflare's, and the fix takes it out, once, but for its Vite config", () => {

@@ -96,25 +96,34 @@ function target(dir: string): Target {
  * Deploys a site that's already built, as its `ship` script, which the Worker's deploy command
  * runs. The tool follows from the Worker config's file, since each tool reads only its own.
  *
- * A static site's `cloudflare.config.ts` is uploaded by craftz itself ([deploy.ts](deploy.ts)),
- * so the site installs no Cloudflare tool. An app's `wrangler.toml` runs `wrangler deploy`, the
+ * A static site's folder, named after `deploy` as `cf deploy` takes it, is uploaded by craftz
+ * itself to the Worker its `cloudflare.config.ts` states ([deploy.ts](deploy.ts)). So the site
+ * installs no Cloudflare tool. An app's `wrangler.toml` runs `wrangler deploy`, the
  * repository's own dependency, so the version the rules check is the one that deploys.
  */
-async function deploy(dir: string): Promise<number> {
+async function deploy(dir: string, folder: string | undefined): Promise<number> {
   const site = workerIn(dir);
   if (!site) {
     console.error(`craftz deploy: ${dir} has no Worker config, so there's nothing to deploy.`);
     return 1;
   }
   if (site.file === "cloudflare.config.ts") {
+    if (!folder) {
+      console.error("craftz deploy: name the folder to upload, as in craftz deploy dist.");
+      return 1;
+    }
     console.log(`craftz deploy: ${site.name}, from ${site.file}`);
     try {
-      for (const line of await upload(dir)) console.log(`    ${line}`);
+      for (const line of await upload(dir, folder)) console.log(`    ${line}`);
       return 0;
     } catch (error) {
       console.error(`craftz deploy: ${(error as Error).message}`);
       return 1;
     }
+  }
+  if (folder) {
+    console.error(`craftz deploy: ${site.name} is in ${site.file}, whose folder wrangler reads.`);
+    return 1;
   }
   const bin = join(dir, "node_modules", ".bin", "wrangler");
   if (!existsSync(bin)) {
@@ -252,7 +261,7 @@ const handlers: Record<Command, Handler> = {
   status: async ({ dir, flag }) =>
     (await live(dir, flag("log"), flag("notes"), flag("timing"))) ? 1 : 0,
   deps: ({ dir }) => deps(dir),
-  deploy: () => deploy(process.cwd()),
+  deploy: ({ words }) => deploy(process.cwd(), words[0]),
   pr: (given) => pr(given),
   release: (given) => release(process.cwd(), given),
   shot: async (given) => {
