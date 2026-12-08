@@ -519,12 +519,12 @@ type Commit = { sha: string; commit: { committer: { date: string } }; parents: u
 /** Reads the last 30 merged pull requests and their runs, and times them. */
 export async function timing(repo: string): Promise<string[]> {
   const where = { repo: `${OWNER}/${repo}` };
-  const closed = api<Closed[]>(
+  const closed = api(
     "GET",
     "repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100",
     undefined,
     where,
-  );
+  ) as Closed[];
   const merged = closed
     .filter((pr) => pr.merged_at)
     .slice(0, 30)

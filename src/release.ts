@@ -76,7 +76,7 @@ function author(): NodeJS.ProcessEnv {
     }
   };
   if (set("user.name") && set("user.email")) return {};
-  const { login, id } = api<{ login: string; id: number }>("GET", "user");
+  const { login, id } = api("GET", "user") as { login: string; id: number };
   const email = `${id}+${login}@users.noreply.github.com`;
   return {
     GIT_AUTHOR_NAME: login,

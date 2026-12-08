@@ -1,0 +1,176 @@
+/** @prose
+ * # Code size
+ *
+ * How much of a repository's code is past a target for its size, counted by oxlint's own rules
+ * for branches, function length, nesting, parameters and file length. [`tools-size`](../docs/rules.md#tools-size)
+ * holds each count to the one `package.json` records, which only goes down.
+ *
+ * A lint rule at the target would fail every place past it today, and each would need a disable
+ * comment, which hides it. A count lets the places stay while it stops new ones, and `craftz fix`
+ * lowers the record as they go. It runs the oxlint Vite+ installs, without types, so it takes well
+ * under a second.
+ */
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { discard, temporary } from "./temp.ts";
+
+/** One of the measures, by its oxlint rule. */
+type Measure = {
+  rule: string;
+  target: number;
+  // What a place past the target is, as a count of them reads, like "3 functions over 50 lines".
+  places: string;
+  // Whether a test file counts. A long test file costs less than a long source file.
+  tests: boolean;
+};
+
+// Lines count code only, so a comment that explains the code doesn't count against it.
+const CODE = { skipBlankLines: true, skipComments: true };
+
+/** The measures and their targets. A place is past a target when it's over it. */
+export const MEASURES: Measure[] = [
+  { rule: "complexity", target: 20, places: "functions with a complexity over 20", tests: true },
+  {
+    rule: "max-lines-per-function",
+    target: 50,
+    places: "functions over 50 lines",
+    tests: true,
+  },
+  { rule: "max-depth", target: 4, places: "blocks nested over 4 deep", tests: true },
+  { rule: "max-params", target: 4, places: "functions with over 4 parameters", tests: true },
+  { rule: "max-lines", target: 300, places: "source files over 300 lines", tests: false },
+];
+
+const options = (measure: Measure) =>
+  measure.rule.startsWith("max-lines") ? { max: measure.target, ...CODE } : { max: measure.target };
+
+/** A place past a target, as `file:line`. */
+export type Sizes = Record<string, string[]>;
+
+// A test file, by where it is or what it's named.
+const isTest = (file: string): boolean =>
+  file.split("/")[0] === "tests" || /\.(test|spec)\.[cm]?[jt]sx?$/.test(file);
+
+// The oxlint that the folder's Vite+ runs, or undefined where Vite+ isn't installed.
+function oxlint(dir: string): string | undefined {
+  try {
+    const plus = createRequire(join(dir, "package.json")).resolve("vite-plus/package.json");
+    return join(dirname(createRequire(plus).resolve("oxlint/package.json")), "bin", "oxlint");
+  } catch {
+    // Not installed, which the caller reports.
+    return undefined;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// One diagnostic of oxlint's JSON, as a measure's rule and the place, or a throw where it isn't
+// one, since a diagnostic this can't read would miss a place.
+function place(diagnostic: unknown): [string, string] {
+  if (!isRecord(diagnostic) || typeof diagnostic["filename"] !== "string")
+    throw new Error(`oxlint wrote a diagnostic craftz can't read: ${JSON.stringify(diagnostic)}`);
+  const code = diagnostic["code"];
+  const rule = typeof code === "string" ? /\((.+)\)$/.exec(code)?.[1] : undefined;
+  // A diagnostic with no rule is a file oxlint couldn't parse, so it measured nothing there.
+  if (!rule)
+    throw new Error(
+      `oxlint can't parse ${diagnostic["filename"]}: ${String(diagnostic["message"])}`,
+    );
+  const labels = diagnostic["labels"];
+  const label: unknown = Array.isArray(labels) ? labels[0] : undefined;
+  const span = isRecord(label) ? label["span"] : undefined;
+  const line = isRecord(span) && typeof span["line"] === "number" ? `:${span["line"]}` : "";
+  return [rule, `${diagnostic["filename"]}${line}`];
+}
+
+/**
+ * The places past each measure's target in `dir`, which oxlint finds where it would lint, with
+ * `ignore` added. `undefined` where Vite+ isn't installed.
+ */
+export function sizesIn(dir: string, ignore: string[] = []): Sizes | undefined {
+  const bin = oxlint(dir);
+  if (!bin) return undefined;
+  const config = {
+    plugins: [],
+    // Oxlint runs its correctness rules unless told not to, and only the measures are read.
+    categories: { correctness: "off" },
+    rules: Object.fromEntries(MEASURES.map((it) => [it.rule, ["error", options(it)]])),
+  };
+  const folder = temporary("craftz-size-");
+  try {
+    const file = join(folder, "oxlint.json");
+    writeFileSync(file, JSON.stringify(config));
+    // Installed packages aren't the repository's code, even where no `.gitignore` says so.
+    const ignored = ["**/node_modules/**", ...ignore].flatMap((it) => ["--ignore-pattern", it]);
+    const run = spawnSync(
+      bin,
+      ["-c", file, "--format", "json", "--no-error-on-unmatched-pattern", ...ignored, "."],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        maxBuffer: 1 << 28,
+      },
+    );
+    if (run.error) throw run.error;
+    const out: unknown = JSON.parse(run.stdout);
+    const diagnostics = isRecord(out) ? out["diagnostics"] : undefined;
+    if (!Array.isArray(diagnostics)) throw new Error("oxlint wrote no diagnostics");
+    const sizes: Sizes = Object.fromEntries(MEASURES.map((it) => [it.rule, []]));
+    for (const diagnostic of diagnostics) {
+      const [rule, where] = place(diagnostic);
+      const measure = MEASURES.find((it) => it.rule === rule);
+      if (!measure) throw new Error(`oxlint ran a rule craftz didn't ask for: ${rule}`);
+      if (measure.tests || !isTest(where)) sizes[rule]?.push(where);
+    }
+    for (const places of Object.values(sizes)) places.sort();
+    return sizes;
+  } finally {
+    discard(folder);
+  }
+}
+
+/** The counts a repository records, read from `craftz.size` in its `package.json`. */
+export type Recorded = Record<string, number>;
+
+/** What `craftz.size` records, or the reason it can't be read. */
+export function recorded(value: unknown): Recorded | string {
+  if (value === undefined) return {};
+  if (!isRecord(value)) return "craftz.size isn't an object of counts";
+  const counts: Recorded = {};
+  for (const [rule, count] of Object.entries(value)) {
+    if (!MEASURES.some((it) => it.rule === rule)) return `craftz.size.${rule} isn't a measure`;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0)
+      return `craftz.size.${rule} isn't a count`;
+    counts[rule] = count;
+  }
+  return counts;
+}
+
+/** Where each count differs from the record, in words, which is nothing when none does. */
+export function sizeDrift(sizes: Sizes, record: Recorded): string[] {
+  return MEASURES.flatMap(({ rule, places }) => {
+    const found = sizes[rule] ?? [];
+    const was = record[rule];
+    if (was === undefined)
+      return [`records no count of ${places}, which is ${found.length}: \`craftz fix\` records it`];
+    if (found.length > was)
+      return [`has ${found.length} ${places}, over the ${was} recorded: ${found.join(", ")}`];
+    if (found.length < was)
+      return [`has ${found.length} ${places}, under the ${was} recorded: \`craftz fix\` lowers it`];
+    return [];
+  });
+}
+
+/** The record with each count that's missing or has gone down set to what's found. A count that
+ *  went up stays, since a fix never raises it. */
+export const lowered = (sizes: Sizes, record: Recorded): Recorded =>
+  Object.fromEntries(
+    MEASURES.map(({ rule }) => {
+      const found = sizes[rule]?.length ?? 0;
+      const was = record[rule];
+      return [rule, was === undefined ? found : Math.min(was, found)];
+    }),
+  );

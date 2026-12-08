@@ -53,7 +53,7 @@ import {
   verifyCaughtUp,
 } from "../src/pr.ts";
 import { type Check, failedCheck, stalledIn } from "../src/github.ts";
-import { here } from "../src/reference.ts";
+import { type Pkg, here } from "../src/reference.ts";
 import { LABELS } from "../src/settings.ts";
 import { parse, walk } from "@amitkaps/markz";
 import { parse as parseYaml } from "yaml";
@@ -163,7 +163,7 @@ test("the fix runs the commands and deletes the copied scripts", () => {
   for (const r of RULES)
     if (r.id.match(/^scripts-(pr|gone)$/) && r.fix?.in === "files") r.fix.apply(dir, here);
   expect(existsSync(join(dir, "scripts"))).toBe(false);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Pkg;
   expect(pkg.scripts).toEqual({ pr: "craftz pr", gone: "craftz gone" });
 });
 

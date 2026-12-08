@@ -153,14 +153,12 @@ export interface Merged {
 // The pull requests that merged among the 100 closed most recently, or none without `gh`.
 function mergedPulls(dir = "."): Merged[] {
   try {
-    const closed = api<
-      { number: number; merged_at: string | null; head: { ref: string; sha: string } }[]
-    >(
+    const closed = api(
       "GET",
       "repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100",
       undefined,
       { cwd: dir },
-    );
+    ) as { number: number; merged_at: string | null; head: { ref: string; sha: string } }[];
     return closed
       .filter((pr) => pr.merged_at)
       .map(({ number, head }) => ({ number, ref: head.ref, head: head.sha }));

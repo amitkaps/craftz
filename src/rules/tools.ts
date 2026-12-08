@@ -26,6 +26,7 @@ import { type Worker, workerIn } from "../worker.ts";
 import { unlike, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
+import { lowered, recorded, sizeDrift, sizesIn } from "../size.ts";
 import type { Rule } from "../rules.ts";
 import {
   EDITOR,
@@ -66,6 +67,12 @@ export function tsconfigIn(text: string): Tsconfig | undefined {
   const parsed = jsonc(text);
   return parsed && typeof parsed === "object" ? (parsed as Tsconfig) : undefined;
 }
+
+// The files a config's lint leaves out, where it writes them as a list.
+const ignored = (vite: string): string[] => {
+  const patterns = valueAt(vite, ["lint", "ignorePatterns"]);
+  return Array.isArray(patterns) ? patterns.filter((it) => typeof it === "string") : [];
+};
 
 // What a config sets otherwise than `values`, a value at a time.
 export const unruled = (vite: string, values: Config): string[] =>
@@ -135,7 +142,9 @@ export function withNode(vite: string): unknown[] | undefined {
   const node = at(exported(vite), NEVER);
   const have = node ? literal(node) : [];
   const elements = (node?.["elements"] as unknown[] | undefined) ?? [];
-  return Array.isArray(have) && have.length === elements.length ? [...have, NODE] : undefined;
+  if (!Array.isArray(have) || have.length !== elements.length) return undefined;
+  const had: unknown[] = have;
+  return [...had, NODE];
 }
 
 // The browsers a site Vite bundles has in `build.target`, unlike the list, or nothing.
@@ -197,6 +206,32 @@ export const TOOLCHAIN_RULES: Rule[] = [
       return drifted(unruled(files["vite.config.ts"] ?? "", { lint: RULED["lint"] }));
     },
     fix: { in: "files", apply: (dir) => rule(dir, { lint: RULED["lint"] }) },
+  },
+  {
+    id: "tools-size",
+    check: ({ dir, pkg, files, vitePlus: own }) => {
+      // Oxlint runs in the folder, so a repository read some other way isn't measured.
+      if (!own || !dir) return undefined;
+      const record = recorded(pkg.craftz?.size);
+      if (typeof record === "string") return drifted([record]);
+      const sizes = sizesIn(dir, ignored(files["vite.config.ts"] ?? ""));
+      if (!sizes) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
+      const value = Object.entries(sizes)
+        .map(([rule, places]) => `${rule} ${places.length}`)
+        .join(", ");
+      return { value, drift: sizeDrift(sizes, record) };
+    },
+    fix: {
+      in: "files",
+      apply: (dir) => {
+        const pkg = readPkg(dir);
+        const record = recorded(pkg.craftz?.size);
+        const sizes = sizesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
+        if (typeof record === "string" || !sizes) return;
+        pkg.craftz = { ...pkg.craftz, size: lowered(sizes, record) };
+        writePkg(dir, pkg);
+      },
+    },
   },
   {
     id: "tools-fmt",

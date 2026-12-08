@@ -68,7 +68,8 @@ export function at(object: Node | undefined, path: string[]): Node | undefined {
 /** A node's value, where it's a literal, an array or an object of them, and `undefined` where
  *  it isn't. Inside an array or an object, a value that isn't read is left out. */
 export function literal(node: Node | undefined): unknown {
-  switch (node?.type) {
+  if (!node) return undefined;
+  switch (node.type) {
     case "Literal": {
       const regex = node["regex"] as { pattern: string; flags: string } | undefined;
       return regex ? new RegExp(regex.pattern, regex.flags) : node["value"];

@@ -146,7 +146,7 @@ test("a hold lets a holdable rule's warning pass, with its reason", () => {
       expect.stringContaining("scripts-verify: is held, but it isn't"),
     ]);
 
-    pkg.devDependencies["@types/node"] = JSON.parse(original).devDependencies["@types/node"];
+    pkg.devDependencies = (JSON.parse(original) as typeof pkg).devDependencies;
     pkg.craftz = { hold: { "tools-types-node": "Nothing left to hold." } };
     writeFileSync(file, JSON.stringify(pkg, null, 2));
     const stale = craftz("check", dir);

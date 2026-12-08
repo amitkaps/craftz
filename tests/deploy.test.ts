@@ -50,7 +50,7 @@ function cloudflare(calls: Call[], failing = 0, failure = UNKNOWN): typeof fetch
     const body = init.body;
     const read =
       typeof body === "string"
-        ? JSON.parse(body)
+        ? (JSON.parse(body) as unknown)
         : body instanceof FormData
           ? Object.fromEntries([...body.keys()].map((key) => [key, body.get(key)]))
           : body;
