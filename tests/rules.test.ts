@@ -491,7 +491,8 @@ test("the editor's settings are compared as JSON, and a repository on Svelte add
   expect(rule?.check(repo(app, true))?.drift).toEqual([]);
 });
 
-test("check runs prose check and craftz check after a framework's checker, and the fix adds them once", () => {
+// A plain `vp check` stopped at formatting and hid the lint and type errors behind it.
+test("check runs vp check to the end, then prose check and craftz check after a framework's checker, and the fix adds them once", () => {
   const dir = tmp("craftz-check-");
   const file = join(dir, "package.json");
   const check = "svelte-kit sync && vp check && svelte-check";
@@ -503,11 +504,14 @@ test("check runs prose check and craftz check after a framework's checker, and t
   const read = () => JSON.parse(readFileSync(file, "utf8")) as Pkg;
   const drift = () => rule?.check({ pkg: read(), vitePlus: "0.0.0" } as Repo)?.drift;
   expect(drift()).toEqual([
+    "check runs vp check without --continue-on-error",
     "check doesn't run pnpm prose check",
     "check doesn't run pnpm craftz check",
   ]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
-  expect(read().scripts?.["check"]).toBe(`${check} && pnpm prose check && pnpm craftz check`);
+  expect(read().scripts?.["check"]).toBe(
+    "svelte-kit sync && vp check --continue-on-error && svelte-check && pnpm prose check && pnpm craftz check",
+  );
   expect(drift()).toEqual([]);
 });
 
