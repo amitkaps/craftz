@@ -44,7 +44,7 @@ import { writeSettings } from "./apply.ts";
 import { runBlock } from "./edit.ts";
 import { writeOutline } from "./gone.ts";
 import { type Config, RULED, written } from "./ruled.ts";
-import { NONE } from "./size.ts";
+import { NONE } from "./health.ts";
 import { type Run } from "./upgrade.ts";
 import { type FormatConfig, format } from "vite-plus/fmt";
 
@@ -72,7 +72,7 @@ async function packageJson(name: string, shape: Shape, description: string): Pro
   const scripts = (...names: string[]) =>
     Object.fromEntries(names.map((script) => [script, reference.scripts[script]]));
   // Its first code is the few files `write` makes, which are past no size target.
-  const craftz = { size: NONE };
+  const craftz = { codeHealth: NONE };
   const devDependencies = {
     "@amitkaps/craftz": npm(CRAFTZ),
     "@amitkaps/prose": npm("@amitkaps/prose"),

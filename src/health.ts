@@ -1,14 +1,15 @@
 /** @prose
- * # Code size
+ * # Code health
  *
- * How much of a repository's code is past a target for its size, counted by oxlint's own rules
- * for branches, function length, nesting, parameters and file length. [`tools-size`](../docs/rules.md#tools-size)
- * holds each count to the one `package.json` records, which only goes down.
+ * How much of a repository's code is past a target for how easy it is to read and change. Oxlint's
+ * own rules count it, by complexity, nesting, parameters and the lines of code in a function or a
+ * file. [`tools-code-health`](../docs/rules.md#tools-code-health) holds each count to the one
+ * `package.json` records, which only goes down.
  *
- * A lint rule at the target would fail every place past it today, and each would need a disable
- * comment, which hides it. A count lets the places stay while it stops new ones, and `craftz fix`
- * lowers the record as they go. It runs the oxlint Vite+ installs, without types, so it takes well
- * under a second.
+ * Package size and speed are measures of their own. A lint rule at the target would fail every
+ * place past it today, and each would need a disable comment, which hides it. A count lets the
+ * places stay while it stops new ones, and `craftz fix` lowers the record as they go. It runs the
+ * oxlint Vite+ installs, without types, so it takes well under a second.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
@@ -22,7 +23,7 @@ type Measure = {
   rule: string;
   target: number;
   // What a place past the target is, as a count of them reads, like "3 functions over 50 lines".
-  places: string;
+  words: string;
   // Whether a test file counts. A long test file costs less than a long source file.
   tests: boolean;
 };
@@ -36,35 +37,35 @@ export const MEASURES: Measure[] = [
     name: "complexity",
     rule: "complexity",
     target: 20,
-    places: "functions with a complexity over 20",
+    words: "functions with a complexity over 20",
     tests: true,
   },
   {
-    name: "function",
+    name: "functionLoc",
     rule: "max-lines-per-function",
     target: 50,
-    places: "functions over 50 lines",
+    words: "functions over 50 lines",
     tests: true,
   },
   {
     name: "depth",
     rule: "max-depth",
     target: 4,
-    places: "blocks nested over 4 deep",
+    words: "blocks nested over 4 deep",
     tests: true,
   },
   {
     name: "params",
     rule: "max-params",
     target: 4,
-    places: "functions with over 4 parameters",
+    words: "functions with over 4 parameters",
     tests: true,
   },
   {
-    name: "file",
+    name: "fileLoc",
     rule: "max-lines",
     target: 300,
-    places: "source files over 300 lines",
+    words: "source files over 300 lines",
     tests: false,
   },
 ];
@@ -73,7 +74,7 @@ const options = (measure: Measure) =>
   measure.rule.startsWith("max-lines") ? { max: measure.target, ...CODE } : { max: measure.target };
 
 /** The places past each measure's target, as `file:line`, by the measure's name. */
-export type Sizes = Record<string, string[]>;
+export type Places = Record<string, string[]>;
 
 // A test file, by where it is or what it's named.
 const isTest = (file: string): boolean =>
@@ -117,7 +118,7 @@ function place(diagnostic: unknown): [string, string] {
  * The places past each measure's target in `dir`, which oxlint finds where it would lint, with
  * `ignore` added. `undefined` where Vite+ isn't installed.
  */
-export function sizesIn(dir: string, ignore: string[] = []): Sizes | undefined {
+export function placesIn(dir: string, ignore: string[] = []): Places | undefined {
   const bin = oxlint(dir);
   if (!bin) return undefined;
   const config = {
@@ -126,7 +127,7 @@ export function sizesIn(dir: string, ignore: string[] = []): Sizes | undefined {
     categories: { correctness: "off" },
     rules: Object.fromEntries(MEASURES.map((it) => [it.rule, ["error", options(it)]])),
   };
-  const folder = temporary("craftz-size-");
+  const folder = temporary("craftz-health-");
   try {
     const file = join(folder, "oxlint.json");
     writeFileSync(file, JSON.stringify(config));
@@ -145,15 +146,15 @@ export function sizesIn(dir: string, ignore: string[] = []): Sizes | undefined {
     const out: unknown = JSON.parse(run.stdout);
     const diagnostics = isRecord(out) ? out["diagnostics"] : undefined;
     if (!Array.isArray(diagnostics)) throw new Error("oxlint wrote no diagnostics");
-    const sizes: Sizes = Object.fromEntries(MEASURES.map((it) => [it.name, []]));
+    const places: Places = Object.fromEntries(MEASURES.map((it) => [it.name, []]));
     for (const diagnostic of diagnostics) {
       const [rule, where] = place(diagnostic);
       const measure = MEASURES.find((it) => it.rule === rule);
       if (!measure) throw new Error(`oxlint ran a rule craftz didn't ask for: ${rule}`);
-      if (measure.tests || !isTest(where)) sizes[measure.name]?.push(where);
+      if (measure.tests || !isTest(where)) places[measure.name]?.push(where);
     }
-    for (const places of Object.values(sizes)) places.sort();
-    return sizes;
+    for (const each of Object.values(places)) each.sort();
+    return places;
   } finally {
     discard(folder);
   }
@@ -162,8 +163,8 @@ export function sizesIn(dir: string, ignore: string[] = []): Sizes | undefined {
 /** @prose
  * # The record
  *
- * `craftz.size` holds each measure as its target and how many places are over it, like
- * `"function": { "target": 50, "over": 15 }`, so the file says what its numbers count. The
+ * `craftz.codeHealth` holds each measure as its target and how many places are over it, like
+ * `"functionLoc": { "target": 50, "over": 15 }`, so the file says what its numbers count. The
  * target is the one here, written beside the count it was measured against. A count against
  * another target says nothing about this one, so the check fails it, and the fix records a new
  * count.
@@ -181,36 +182,37 @@ export const NONE: Recorded = Object.fromEntries(
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
 
-/** What `craftz.size` records, or the reason it can't be read. */
+/** What `craftz.codeHealth` records, or the reason it can't be read. */
 export function recorded(value: unknown): Recorded | string {
   if (value === undefined) return {};
-  if (!isRecord(value)) return "craftz.size isn't an object of measures";
+  if (!isRecord(value)) return "craftz.codeHealth isn't an object of measures";
   const entries: Recorded = {};
   for (const [name, entry] of Object.entries(value)) {
-    if (!MEASURES.some((it) => it.name === name)) return `craftz.size.${name} isn't a measure`;
+    if (!MEASURES.some((it) => it.name === name))
+      return `craftz.codeHealth.${name} isn't a measure`;
     if (!isRecord(entry) || !isCount(entry["target"]) || !isCount(entry["over"]))
-      return `craftz.size.${name} isn't a target and a count over it`;
+      return `craftz.codeHealth.${name} isn't a target and a count over it`;
     entries[name] = { target: entry["target"], over: entry["over"] };
   }
   return entries;
 }
 
 /** Where each count differs from the record, in words, which is nothing when none does. */
-export function sizeDrift(sizes: Sizes, record: Recorded): string[] {
-  return MEASURES.flatMap(({ name, target, places }) => {
-    const found = sizes[name] ?? [];
+export function healthDrift(places: Places, record: Recorded): string[] {
+  return MEASURES.flatMap(({ name, target, words }) => {
+    const found = places[name] ?? [];
     const was = record[name];
     if (was === undefined)
-      return [`records no count of ${places}, which is ${found.length}: \`craftz fix\` records it`];
+      return [`records no count of ${words}, which is ${found.length}: \`craftz fix\` records it`];
     if (was.target !== target)
       return [
         `records ${name} against a target of ${was.target}, not ${target}: \`craftz fix\` records it again`,
       ];
     if (found.length > was.over)
-      return [`has ${found.length} ${places}, over the ${was.over} recorded: ${found.join(", ")}`];
+      return [`has ${found.length} ${words}, over the ${was.over} recorded: ${found.join(", ")}`];
     if (found.length < was.over)
       return [
-        `has ${found.length} ${places}, under the ${was.over} recorded: \`craftz fix\` lowers it`,
+        `has ${found.length} ${words}, under the ${was.over} recorded: \`craftz fix\` lowers it`,
       ];
     return [];
   });
@@ -218,10 +220,10 @@ export function sizeDrift(sizes: Sizes, record: Recorded): string[] {
 
 /** The record with each count that's missing, measured against another target or gone down set
  *  to what's found. A count that went up stays, since a fix never raises it. */
-export const lowered = (sizes: Sizes, record: Recorded): Recorded =>
+export const lowered = (places: Places, record: Recorded): Recorded =>
   Object.fromEntries(
     MEASURES.map(({ name, target }) => {
-      const found = sizes[name]?.length ?? 0;
+      const found = places[name]?.length ?? 0;
       const was = record[name];
       const over = was && was.target === target ? Math.min(was.over, found) : found;
       return [name, { target, over }];

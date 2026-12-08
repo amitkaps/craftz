@@ -26,7 +26,7 @@ import { type Worker, workerIn } from "../worker.ts";
 import { unlike, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
-import { lowered, recorded, sizeDrift, sizesIn } from "../size.ts";
+import { lowered, recorded, healthDrift, placesIn } from "../health.ts";
 import type { Rule } from "../rules.ts";
 import {
   EDITOR,
@@ -208,27 +208,27 @@ export const TOOLCHAIN_RULES: Rule[] = [
     fix: { in: "files", apply: (dir) => rule(dir, { lint: RULED["lint"] }) },
   },
   {
-    id: "tools-size",
+    id: "tools-code-health",
     check: ({ dir, pkg, files, vitePlus: own }) => {
       // Oxlint runs in the folder, so a repository read some other way isn't measured.
       if (!own || !dir) return undefined;
-      const record = recorded(pkg.craftz?.size);
+      const record = recorded(pkg.craftz?.codeHealth);
       if (typeof record === "string") return drifted([record]);
-      const sizes = sizesIn(dir, ignored(files["vite.config.ts"] ?? ""));
-      if (!sizes) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
-      const value = Object.entries(sizes)
-        .map(([rule, places]) => `${rule} ${places.length}`)
+      const places = placesIn(dir, ignored(files["vite.config.ts"] ?? ""));
+      if (!places) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
+      const value = Object.entries(places)
+        .map(([name, found]) => `${name} ${found.length}`)
         .join(", ");
-      return { value, drift: sizeDrift(sizes, record) };
+      return { value, drift: healthDrift(places, record) };
     },
     fix: {
       in: "files",
       apply: (dir) => {
         const pkg = readPkg(dir);
-        const record = recorded(pkg.craftz?.size);
-        const sizes = sizesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
-        if (typeof record === "string" || !sizes) return;
-        pkg.craftz = { ...pkg.craftz, size: lowered(sizes, record) };
+        const record = recorded(pkg.craftz?.codeHealth);
+        const places = placesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
+        if (typeof record === "string" || !places) return;
+        pkg.craftz = { ...pkg.craftz, codeHealth: lowered(places, record) };
         writePkg(dir, pkg);
       },
     },
