@@ -57,7 +57,7 @@ export const SPECS = {
     takes: "dir",
   },
   deps: { run: `${CRAFTZ} deps`, takes: "dir" },
-  deploy: { run: `${CRAFTZ} deploy`, takes: "none" },
+  deploy: { run: `${CRAFTZ} deploy`, takes: "one" },
   pr: {
     run: "pnpm pr",
     options: { title: RUN.text, label: RUN.text, body: RUN.text, wait: RUN.flag },

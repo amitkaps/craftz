@@ -8,10 +8,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { readPkg } from "../reference.ts";
-import { withValues } from "../edit.ts";
+import { withValues, withoutKey } from "../edit.ts";
 import { workerIn } from "../worker.ts";
 import type { Rule } from "../rules.ts";
 import { unruled, WORKER } from "./tools.ts";
+import { shipFor } from "./scripts.ts";
 import { drifted, editFile, writePkg } from "./shared.ts";
 
 // What deployed a static site through Cloudflare's plugin.
@@ -37,6 +38,10 @@ export const CLOUDFLARE_RULES: Rule[] = [
    * nothing. It's parsed as `vite.config.ts` is, and the date and addresses are read where they
    * sit. The fix writes in each one that differs.
    *
+   * cf 1.0's config leaves which files are assets to the build, so it has no `assets.directory`,
+   * and `ship` names the folder instead. The fix moves it there, and is deleted once every site
+   * has moved.
+   *
    * A site on wrangler, like base, is left out. It's held on wrangler, so it moves when it moves
    * to `cloudflare.config.ts`.
    */
@@ -45,12 +50,25 @@ export const CLOUDFLARE_RULES: Rule[] = [
     check: ({ files, worker: site }) => {
       if (site?.file !== "cloudflare.config.ts") return undefined;
       const text = files[site.file] ?? "";
-      return drifted(unruled(text, { worker: WORKER }));
+      return drifted([
+        ...unruled(text, { worker: WORKER }),
+        ...(site.namesFolder ? ["names its folder as assets.directory, which ship names now"] : []),
+      ]);
     },
     fix: {
       in: "files",
-      apply: (dir) =>
-        editFile(join(dir, "cloudflare.config.ts"), (text) => withValues(text, { worker: WORKER })),
+      apply: (dir) => {
+        const site = workerIn(dir);
+        if (site?.file !== "cloudflare.config.ts") return;
+        if (site.namesFolder) {
+          const pkg = readPkg(dir);
+          pkg.scripts = { ...pkg.scripts, ship: shipFor(pkg, site) };
+          writePkg(dir, pkg);
+        }
+        editFile(join(dir, site.file), (text) =>
+          withoutKey(withValues(text, { worker: WORKER }), ["worker", "assets", "directory"]),
+        );
+      },
     },
   },
   /** @prose

@@ -26,6 +26,9 @@ export const graduated = (beta: string, latest: string): boolean =>
 
 export const isCraftz = (pkg: Pkg): boolean => pkg.name === CRAFTZ;
 
+/** A script's steps, the commands it chains with `&&`. */
+export const steps = (script: string): string[] => script.split("&&").map((it) => it.trim());
+
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const here = join(root, "reference");

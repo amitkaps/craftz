@@ -1,9 +1,9 @@
 /** @prose
  * # Deploy
  *
- * Uploads a static site, the folder its `cloudflare.config.ts` names, to its Worker. It's what
- * `cf deploy` does for an assets-only Worker, in the same calls to Cloudflare's API, made with
- * `fetch`. So a static site installs neither cf nor Cloudflare's plugin, and the workerd they
+ * Uploads a static site, the folder its `ship` script names, to the Worker its
+ * `cloudflare.config.ts` states. It's what `cf deploy <folder>` does for an assets-only Worker, in
+ * the same API calls, made with `fetch`. So a static site installs neither cf nor Cloudflare's plugin, and the workerd they
  * bring, a third of a site's install, never runs where nothing needs it.
  *
  * It needs `CLOUDFLARE_API_TOKEN`, which Workers Builds sets for its deploy command. The account
@@ -40,8 +40,7 @@ type Site = {
   name: string;
   domains: string[];
   compatibilityDate: string;
-  assets: {
-    directory: string;
+  assets?: {
     notFoundHandling?: string;
     htmlHandling?: string;
   };
@@ -189,23 +188,28 @@ async function account(api: Fetch, token: string): Promise<string> {
   return found.id;
 }
 
-/** Uploads the site that `dir`'s `cloudflare.config.ts` names, and says what it did. */
-export async function deploy(dir: string, api: Fetch = fetch, wait = pause): Promise<string[]> {
+/** Uploads `folder` to the Worker `dir`'s `cloudflare.config.ts` states, and says what it did. */
+export async function deploy(
+  dir: string,
+  folder: string,
+  api: Fetch = fetch,
+  wait = pause,
+): Promise<string[]> {
   const token = process.env["CLOUDFLARE_API_TOKEN"];
   if (!token) throw new Error("CLOUDFLARE_API_TOKEN isn't set. Workers Builds sets it.");
   const config = join(dir, "cloudflare.config.ts");
   const { name, domains, assets, compatibilityDate } = (valueAt(readFileSync(config, "utf8"), [
     "worker",
   ]) ?? {}) as Partial<Site>;
-  if (!name || !domains || !assets?.directory || !compatibilityDate) {
+  if (!name || !domains || !compatibilityDate) {
     throw new Error(
-      "cloudflare.config.ts doesn't write out its worker's name, domains, assets.directory and compatibilityDate.",
+      "cloudflare.config.ts doesn't write out its worker's name, domains and compatibilityDate.",
     );
   }
-  const folder = join(dir, assets.directory);
-  if (!existsSync(folder)) throw new Error(`${assets.directory} isn't built. verify builds it.`);
+  const built = join(dir, folder);
+  if (!existsSync(built)) throw new Error(`${folder} isn't built. verify builds it.`);
 
-  const files = manifest(folder);
+  const files = manifest(built);
   const id = await account(api, token);
   const script = `/accounts/${id}/workers/scripts/${name}`;
   const done: string[] = [];
@@ -223,7 +227,7 @@ export async function deploy(dir: string, api: Fetch = fetch, wait = pause): Pro
     for (const hash of bucket) {
       const file = byHash.get(hash);
       if (!file) throw new Error(`Cloudflare asked for ${hash}, which isn't in the manifest`);
-      const content = readFileSync(join(folder, file.path)).toString("base64");
+      const content = readFileSync(join(built, file.path)).toString("base64");
       form.append(hash, new Blob([content], { type: contentType(file.path) }), hash);
     }
     const upload = `/accounts/${id}/workers/assets/upload?base64=true`;
@@ -234,12 +238,12 @@ export async function deploy(dir: string, api: Fetch = fetch, wait = pause): Pro
     completion = uploaded.jwt ?? completion;
   }
   const sent = session.buckets.flat().length;
-  done.push(`${files.length} files from ${assets.directory}, ${sent} of them new`);
+  done.push(`${files.length} files from ${folder}, ${sent} of them new`);
 
   const extra = Object.fromEntries(
-    SENT_WITH_WORKER.filter((file) => existsSync(join(folder, file))).map((file) => [
+    SENT_WITH_WORKER.filter((file) => existsSync(join(built, file))).map((file) => [
       file,
-      readFileSync(join(folder, file), "utf8"),
+      readFileSync(join(built, file), "utf8"),
     ]),
   );
   const worker = new FormData();
@@ -249,8 +253,8 @@ export async function deploy(dir: string, api: Fetch = fetch, wait = pause): Pro
       assets: {
         jwt: completion,
         config: {
-          html_handling: assets.htmlHandling,
-          not_found_handling: assets.notFoundHandling,
+          html_handling: assets?.htmlHandling,
+          not_found_handling: assets?.notFoundHandling,
           ...extra,
         },
       },

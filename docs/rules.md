@@ -189,7 +189,7 @@ Every repository uses these names, so a script means the same everywhere. Run th
 - [`scripts-pr`]{#scripts-pr}: `pr` is `craftz pr`, with no `scripts/pr.ts`. `pnpm pr --help` says what it does.
 - [`scripts-gone`]{#scripts-gone}: `gone` is `craftz gone`, with no `scripts/gone.ts`. It deletes each local branch that merged.
 - [`scripts-craftz`]{#scripts-craftz}: `craftz` is exactly `craftz`, so `pnpm craftz rules` works.
-- [`scripts-ship`]{#scripts-ship}: a site's `ship` is `craftz deploy`, and the Worker's deploy command is `pnpm run ship`, so how a site deploys moves with craftz.
+- [`scripts-ship`]{#scripts-ship}: a static site's `ship` is `craftz deploy` with the folder it serves, like `craftz deploy dist`, and an app's is `craftz deploy` alone. The Worker's deploy command is `pnpm run ship`, so how a site deploys moves with craftz.
 - [`scripts-sveltekit`]{#scripts-sveltekit}: a SvelteKit repository's `build` and `preview` start with `SVELTEKIT_OUT_DIR=.svelte-kit/build`, and its `test` with `SVELTEKIT_OUT_DIR=.svelte-kit/test`. Its `vite.config.ts` sets `outDir` to `process.env.SVELTEKIT_OUT_DIR ?? ".svelte-kit"`. Each then writes its own types. SvelteKit 3 still writes one `node_modules/$app/tsconfig.json` for all of them, naming the task's folder in `rootDirs`. So `sveltekit()`'s `typescript.config` sets `compilerOptions.rootDirs` to `["../..", "../../.svelte-kit/types"]`, and `prepare` runs `svelte-kit sync`. Every task then generates the file install wrote, none writes it again, and `build`, `test` and `check` run side by side. SvelteKit marks the option deprecated, so a comment above it disables `typescript/no-deprecated`. The fix prefixes the scripts, adds the sync to `prepare` and adds the option where `typescript` is unset. `outDir` is changed by hand.
 - [`scripts-pnpm-names`]{#scripts-pnpm-names}: no script is named `deploy`, `publish`, `audit`, `ci`, `pipeline` or `pack`, since `pnpm <name>` runs pnpm's own command instead.
 
@@ -204,7 +204,7 @@ What each name does:
 | `fix` | writes the format and lint fixes with `vp check --fix`, then the repository's generated files |
 | `test` | the tests, when there are any |
 | `verify` | `vp run --log grouped all`, which runs `check`, `test`, `build` and `site` side by side |
-| `ship` | uploads what `verify` built: `craftz deploy` |
+| `ship` | uploads what `verify` built, as `craftz deploy .prose` |
 | `prose` | reads the repository as a document: `prose`, so `pnpm prose build` works |
 | `outline` | writes `outline.md` for agents: `prose outline` |
 | `site` | a package's site, which `vp pack` doesn't build, like `prose build` or `pagez build` |
@@ -224,8 +224,8 @@ A script removes what it wrote when it ends, like a temporary folder or a clone,
 
 A site deploys to a Cloudflare Worker with static assets, which builds and deploys each merge to `main`.
 
-- [`cloudflare-config`]{#cloudflare-config}: a site deploys with `cloudflare.config.ts`, written as cf's config is, `export default { worker: {…} }`, with no import. It holds the Worker's name, domains and the folder it serves, as `assets.directory`.
-- [`cloudflare-site`]{#cloudflare-site}: a static site's Worker sets the compatibility date of the reference's cf, and `workersDev` and `previewUrls` to false, so it answers only on its domain. The fix writes what differs.
+- [`cloudflare-config`]{#cloudflare-config}: a site deploys with `cloudflare.config.ts`, written as cf's config is, `export default { worker: {…} }`, with no import. It holds the Worker's name and domains. It names no folder, since cf 1.0's config leaves the files to the build.
+- [`cloudflare-site`]{#cloudflare-site}: a static site's Worker sets the compatibility date of the reference's cf, and `workersDev` and `previewUrls` to false, so it answers only on its domain. A config that still names its folder as `assets.directory` drifts, and the fix moves it to `ship`. The fix writes what differs.
 - **Deploys.** Workers Builds runs `verify` and then `ship`, with the API token the Worker's build settings name. There's no deploy step in GitHub Actions, and no secret in the repository.
 - **The Worker's settings** are the same on every Worker. craftz's `align` writes them, and `craftz settings --check` reads them. Only connecting the Worker to its repository is done in Cloudflare's dashboard.
 
@@ -242,14 +242,13 @@ Previews           off
 
 ### A static site
 
-A static site is one folder, built by Vite, by a plugin like Sitez or Pagez, or by `prose build`. `craftz deploy` uploads it with Cloudflare's API, so nothing from Cloudflare is installed.
+A static site is one folder, built by Vite, by a plugin like Sitez or Pagez, or by `prose build`. Its `ship` names the folder, as `craftz deploy .prose`, the way `cf deploy ./dist` takes it. `craftz deploy` uploads it with Cloudflare's API, so nothing from Cloudflare is installed.
 
 ```ts
 export default {
   worker: {
     name: "prose",
     domains: ["prose.amitkaps.com"],
-    assets: { directory: ".prose" },
     compatibilityDate: "2026-11-23",
     workersDev: false,
     previewUrls: false,
