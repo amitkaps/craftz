@@ -7,7 +7,7 @@
  */
 import { expect, test } from "vite-plus/test";
 import { exported, jsonc, valueAt } from "../src/config.ts";
-import { allOf, allRuns, withVerify } from "../src/edit.ts";
+import { allOf, allRuns, withValues, withVerify } from "../src/edit.ts";
 
 const VITE = `import { defineConfig } from "vite-plus";
 
@@ -60,4 +60,16 @@ test("the run block goes after the last key, with the comma it needs", () => {
     `export default defineConfig({\n  test: {},${block}\n});\n`,
   );
   expect(withVerify(VITE, ["check"])).toBe(VITE);
+});
+
+test("a value is set through a literal in its way, and never through what the config works out", () => {
+  const record =
+    "export default { codeHealth: { params: { target: 4, over: 1 } }, built: { over: count } };\n";
+  const banded = withValues(record, { codeHealth: { params: { over: { 4: 1, 8: 1 } } } });
+  expect(valueAt(banded, ["codeHealth", "params"])).toEqual({ target: 4, over: { 4: 1, 8: 1 } });
+  // A number as a key is found by its string, so setting it again changes it in place.
+  const again = withValues(banded, { codeHealth: { params: { over: { 4: 0, 8: 1 } } } });
+  expect(valueAt(again, ["codeHealth", "params"])).toEqual({ target: 4, over: { 4: 0, 8: 1 } });
+  expect(again.match(/4: /g)).toHaveLength(1);
+  expect(withValues(record, { built: { over: { 4: 1 } } })).toBe(record);
 });

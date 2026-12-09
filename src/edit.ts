@@ -102,6 +102,12 @@ function appended(text: string, node: Node, value: unknown): string | undefined 
 function withValue(text: string, path: string[], value: unknown): string {
   let object = exported(text);
   for (const [i, key] of path.entries()) {
+    // A literal where the path goes on, like a count that's become counts by band, is replaced by
+    // the object the path needs. What the config works out, like a variable, stays out of reach.
+    if (object?.type === "Literal" && i > 0) {
+      const rest = path.slice(i).reduceRight<unknown>((it, inner) => ({ [inner]: it }), value);
+      return `${text.slice(0, object.start)}${written(rest)}${text.slice(object.end)}`;
+    }
     if (object?.type !== "ObjectExpression") return text;
     const node = at(object, [key]);
     if (!node) {

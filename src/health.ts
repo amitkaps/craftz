@@ -9,7 +9,7 @@
  * Package size and speed are measures of their own. A lint rule at the target would fail every
  * place past it today, and each would need a disable comment, which hides it. A count lets the
  * places stay while it stops new ones, and `craftz fix` lowers the record as they go. It runs the
- * oxlint Vite+ installs, without types, so it takes well under a second.
+ * oxlint Vite+ installs, without types, once for each [band](#bands).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
@@ -22,8 +22,8 @@ type Measure = {
   name: string;
   rule: string;
   target: number;
-  // What a place past the target is, as a count of them reads, like "3 functions over 50 lines".
-  words: string;
+  // What a place past a band is, as a count of them reads, like "3 functions over 50 lines".
+  words: (band: number) => string;
   // Whether a test file counts. A long test file costs less than a long source file.
   tests: boolean;
 };
@@ -37,44 +37,61 @@ export const MEASURES: Measure[] = [
     name: "complexity",
     rule: "complexity",
     target: 20,
-    words: "functions with a complexity over 20",
+    words: (band) => `functions with a complexity over ${band}`,
     tests: true,
   },
   {
     name: "functionLoc",
     rule: "max-lines-per-function",
     target: 50,
-    words: "functions over 50 lines",
+    words: (band) => `functions over ${band} lines`,
     tests: true,
   },
   {
     name: "depth",
     rule: "max-depth",
     target: 4,
-    words: "blocks nested over 4 deep",
+    words: (band) => `blocks nested over ${band} deep`,
     tests: true,
   },
   {
     name: "params",
     rule: "max-params",
     target: 4,
-    words: "functions with over 4 parameters",
+    words: (band) => `functions with over ${band} parameters`,
     tests: true,
   },
   {
     name: "fileLoc",
     rule: "max-lines",
     target: 300,
-    words: "source files over 300 lines",
+    words: (band) => `source files over ${band} lines`,
     tests: false,
   },
 ];
 
-const options = (measure: Measure) =>
-  measure.rule.startsWith("max-lines") ? { max: measure.target, ...CODE } : { max: measure.target };
+const options = (measure: Measure, max: number) =>
+  measure.rule.startsWith("max-lines") ? { max, ...CODE } : { max };
 
-/** The places past each measure's target, as `file:line`, by the measure's name. */
-export type Places = Record<string, string[]>;
+/** @prose
+ * # Bands
+ *
+ * A measure counts the places over its target, and over each doubling of it, like functions over
+ * 50, 100, 200 and 400 lines. Each band's count only goes down.
+ *
+ * So a place that grows into the next band fails the check, wherever it is, and a place can't
+ * double unseen. One ceiling at today's worst would guard only the worst place, and the rest could
+ * grow up to it.
+ *
+ * Each band is oxlint asked again with its rule at the band, so no size is read out of its words.
+ * A band reads only the files with a place over the band below, and the bands stop at the first
+ * with none. So a repository runs oxlint once per band it reaches.
+ */
+export type Bands = Record<number, string[]>;
+
+/** The places over each band of each measure, as `file:line`, by the measure's name. The last band
+ *  of each is the first with none. */
+export type Places = Record<string, Bands>;
 
 // A test file, by where it is or what it's named.
 const isTest = (file: string): boolean =>
@@ -119,7 +136,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 // One diagnostic of oxlint's JSON, as a measure's rule and the place, or a throw where it isn't
 // one, since a diagnostic this can't read would miss a place.
-function place(diagnostic: unknown): [string, string] {
+function place(diagnostic: unknown): [string, string, string] {
   if (!isRecord(diagnostic) || typeof diagnostic["filename"] !== "string")
     throw new Error(`oxlint wrote a diagnostic craftz can't read: ${JSON.stringify(diagnostic)}`);
   const code = diagnostic["code"];
@@ -133,23 +150,24 @@ function place(diagnostic: unknown): [string, string] {
   const label: unknown = Array.isArray(labels) ? labels[0] : undefined;
   const span = isRecord(label) ? label["span"] : undefined;
   const line = isRecord(span) && typeof span["line"] === "number" ? `:${span["line"]}` : "";
-  return [rule, `${diagnostic["filename"]}${line}`];
+  return [rule, diagnostic["filename"], `${diagnostic["filename"]}${line}`];
 }
 
-/**
- * The places past each measure's target in `dir`, which oxlint finds where `vp lint` would lint.
- * `undefined` where Vite+ isn't installed, and why where the files it leaves out can't be read.
- */
-export function placesIn(dir: string): Places | string | undefined {
-  const bin = oxlint(dir);
-  if (!bin) return undefined;
-  const ignore = lintIgnored(dir);
-  if (typeof ignore === "string") return ignore;
+// The oxlint a folder runs, the folder, and the files its lint leaves out, which every band shares.
+type Linter = { bin: string; dir: string; ignore: string[] };
+
+// Each place oxlint finds in `files` with each measure's rule at its band, as the measure, the file
+// and the place.
+function linted(
+  { bin, dir, ignore }: Linter,
+  at: Map<Measure, number>,
+  files: string[],
+): [Measure, string, string][] {
   const config = {
     plugins: [],
     // Oxlint runs its correctness rules unless told not to, and only the measures are read.
     categories: { correctness: "off" },
-    rules: Object.fromEntries(MEASURES.map((it) => [it.rule, ["error", options(it)]])),
+    rules: Object.fromEntries([...at].map(([it, max]) => [it.rule, ["error", options(it, max)]])),
   };
   const folder = temporary("craftz-health-");
   try {
@@ -157,55 +175,105 @@ export function placesIn(dir: string): Places | string | undefined {
     writeFileSync(file, JSON.stringify(config));
     // Installed packages aren't the repository's code, even where no `.gitignore` says so.
     const ignored = ["**/node_modules/**", ...ignore].flatMap((it) => ["--ignore-pattern", it]);
-    const run = spawnSync(
-      bin,
-      ["-c", file, "--format", "json", "--no-error-on-unmatched-pattern", ...ignored, "."],
-      {
-        cwd: dir,
-        encoding: "utf8",
-        maxBuffer: 1 << 28,
-      },
-    );
+    const args = ["-c", file, "--format", "json", "--no-error-on-unmatched-pattern", ...ignored];
+    const run = spawnSync(bin, [...args, ...files], {
+      cwd: dir,
+      encoding: "utf8",
+      maxBuffer: 1 << 28,
+    });
     if (run.error) throw run.error;
     const out: unknown = JSON.parse(run.stdout);
     const diagnostics = isRecord(out) ? out["diagnostics"] : undefined;
     if (!Array.isArray(diagnostics)) throw new Error("oxlint wrote no diagnostics");
-    const places: Places = Object.fromEntries(MEASURES.map((it) => [it.name, []]));
-    for (const diagnostic of diagnostics) {
-      const [rule, where] = place(diagnostic);
-      const measure = MEASURES.find((it) => it.rule === rule);
+    return diagnostics.flatMap((diagnostic) => {
+      const [rule, found, where] = place(diagnostic);
+      const measure = [...at.keys()].find((it) => it.rule === rule);
       if (!measure) throw new Error(`oxlint ran a rule craftz didn't ask for: ${rule}`);
-      if (measure.tests || !isTest(where)) places[measure.name]?.push(where);
-    }
-    for (const each of Object.values(places)) each.sort();
-    return places;
+      return measure.tests || !isTest(found) ? [[measure, found, where] as const] : [];
+    });
   } finally {
     discard(folder);
   }
+}
+
+/**
+ * The places over each band of each measure in `dir`, which oxlint finds where `vp lint` would
+ * lint. `undefined` where Vite+ isn't installed, and why where the files it leaves out can't be
+ * read.
+ */
+export function placesIn(dir: string): Places | string | undefined {
+  const bin = oxlint(dir);
+  if (!bin) return undefined;
+  const ignore = lintIgnored(dir);
+  if (typeof ignore === "string") return ignore;
+  const places: Places = Object.fromEntries(MEASURES.map((it) => [it.name, {}]));
+  let at = new Map(MEASURES.map((it) => [it, it.target]));
+  let files = ["."];
+  while (at.size) {
+    const found = linted({ bin, dir, ignore }, at, files);
+    const next = new Map<Measure, number>();
+    const over = new Set<string>();
+    for (const [measure, band] of at) {
+      const here = found.filter(([it]) => it === measure);
+      (places[measure.name] ??= {})[band] = here.map(([, , where]) => where).sort();
+      if (here.length) next.set(measure, band * 2);
+      for (const [, file] of here) over.add(file);
+    }
+    at = next;
+    files = [...over].sort();
+  }
+  return places;
 }
 
 /** @prose
  * # The record
  *
  * `codeHealth` in `craftz.config.ts` holds each measure as its target and how many places are over
- * it, like `functionLoc: { target: 50, over: 15 }`, so the file says what its numbers count.
+ * each band, like `functionLoc: { target: 50, over: { 50: 15, 100: 2 } }`, so the file says what
+ * its numbers count. A band it doesn't list has none.
  *
- * The target is the one here, written beside the count it was measured against. A count against
- * another target says nothing about this one, so the check fails it, and the fix records a new
- * count.
+ * The target is the one here, written beside the counts measured against it. A count against
+ * another target says nothing about this one, so the check fails it, and the fix records new
+ * counts. A record from before the bands, with one count over the target, is counted again the
+ * same way. The fix never raises a band's count, so a band it hadn't measured would stay failed.
  */
-export type Entry = { target: number; over: number };
+export type Entry = { target: number; over: Record<number, number>; unbanded?: true };
 
 /** What a repository records, by measure. */
 export type Recorded = Record<string, Entry>;
 
 /** A record with nothing over any target, which a new repository starts with. */
 export const NONE: Recorded = Object.fromEntries(
-  MEASURES.map((it) => [it.name, { target: it.target, over: 0 }]),
+  MEASURES.map((it) => [it.name, { target: it.target, over: { [it.target]: 0 } }]),
 );
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+// Whether `band` is `target` or a doubling of it.
+const isBand = (band: number, target: number): boolean => {
+  let at = target;
+  while (at < band) at *= 2;
+  return at === band;
+};
+
+// One measure's entry, or why it isn't one.
+function entryOf(name: string, entry: unknown): Entry | string {
+  const shape = `codeHealth.${name} isn't a target and a count over each band`;
+  if (!isRecord(entry) || !isCount(entry["target"]) || entry["target"] === 0) return shape;
+  const target = entry["target"];
+  const over = entry["over"];
+  if (isCount(over)) return { target, over: { [target]: over }, unbanded: true };
+  if (!isRecord(over)) return shape;
+  const counts: Record<number, number> = {};
+  for (const [band, count] of Object.entries(over)) {
+    if (!isCount(count)) return shape;
+    if (!isBand(Number(band), target))
+      return `codeHealth.${name} counts over ${band}, which isn't ${target} or a doubling of it`;
+    counts[Number(band)] = count;
+  }
+  return { target, over: counts };
+}
 
 /** What `codeHealth` records, or the reason it can't be read. */
 export function recorded(value: unknown): Recorded | string {
@@ -214,42 +282,65 @@ export function recorded(value: unknown): Recorded | string {
   const entries: Recorded = {};
   for (const [name, entry] of Object.entries(value)) {
     if (!MEASURES.some((it) => it.name === name)) return `codeHealth.${name} isn't a measure`;
-    if (!isRecord(entry) || !isCount(entry["target"]) || !isCount(entry["over"]))
-      return `codeHealth.${name} isn't a target and a count over it`;
-    entries[name] = { target: entry["target"], over: entry["over"] };
+    const read = entryOf(name, entry);
+    if (typeof read === "string") return read;
+    entries[name] = read;
   }
   return entries;
 }
 
+// Each band found or recorded, lowest first.
+const bandsOf = (found: Bands, was: Entry): number[] =>
+  [...new Set([...Object.keys(found), ...Object.keys(was.over)].map(Number))].sort((a, b) => a - b);
+
 /** Where each count differs from the record, in words, which is nothing when none does. */
 export function healthDrift(places: Places, record: Recorded): string[] {
   return MEASURES.flatMap(({ name, target, words }) => {
-    const found = places[name] ?? [];
+    const found = places[name] ?? {};
     const was = record[name];
-    if (was === undefined)
-      return [`records no count of ${words}, which is ${found.length}: \`craftz fix\` records it`];
+    if (was === undefined) {
+      const count = found[target]?.length ?? 0;
+      return [`records no count of ${words(target)}, which is ${count}: \`craftz fix\` records it`];
+    }
     if (was.target !== target)
       return [
         `records ${name} against a target of ${was.target}, not ${target}: \`craftz fix\` records it again`,
       ];
-    if (found.length > was.over)
-      return [`has ${found.length} ${words}, over the ${was.over} recorded: ${found.join(", ")}`];
-    if (found.length < was.over)
+    if (was.unbanded)
       return [
-        `has ${found.length} ${words}, under the ${was.over} recorded: \`craftz fix\` lowers it`,
+        `records ${name} as one count, not one for each doubling of ${target}: \`craftz fix\` records them`,
       ];
-    return [];
+    return bandsOf(found, was).flatMap((band) => {
+      const now = found[band] ?? [];
+      const then = was.over[band] ?? 0;
+      if (now.length > then)
+        return [`has ${now.length} ${words(band)}, over the ${then} recorded: ${now.join(", ")}`];
+      if (now.length < then)
+        return [
+          `has ${now.length} ${words(band)}, under the ${then} recorded: \`craftz fix\` lowers it`,
+        ];
+      return [];
+    });
   });
 }
 
 /** The record with each count that's missing, measured against another target or gone down set
- *  to what's found. A count that went up stays, since a fix never raises it. */
+ *  to what's found. A count that went up stays, since a fix never raises it. A band past the
+ *  target with none isn't written. */
 export const lowered = (places: Places, record: Recorded): Recorded =>
   Object.fromEntries(
     MEASURES.map(({ name, target }) => {
-      const found = places[name]?.length ?? 0;
+      const found = places[name] ?? {};
       const was = record[name];
-      const over = was && was.target === target ? Math.min(was.over, found) : found;
+      const kept = was && was.target === target ? was : undefined;
+      const over: Record<number, number> = {};
+      for (const band of bandsOf(found, kept ?? { target, over: {} })) {
+        const now = found[band]?.length ?? 0;
+        // A record from before the bands counted only the target's band, so the others are new.
+        const then = kept && !(kept.unbanded && band !== target) ? (kept.over[band] ?? 0) : now;
+        const count = Math.min(now, then);
+        if (count || band === target) over[band] = count;
+      }
       return [name, { target, over }];
     }),
   );

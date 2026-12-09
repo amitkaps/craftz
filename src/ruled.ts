@@ -92,7 +92,7 @@ export const PACKED: Config = {
 /** A key as it's written, bare when it's a name, like `typeAware`, and quoted otherwise, like
  *  `"no-empty"`. */
 export const keyed = (key: string): string =>
-  /^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key);
+  /^(?:[A-Za-z_$][\w$]*|0|[1-9]\d*)$/.test(key) ? key : JSON.stringify(key);
 
 /** A value as oxfmt writes it in a config, like `{ typeAware: true, typeCheck: true }`. */
 export function written(value: unknown): string {
