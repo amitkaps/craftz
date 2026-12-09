@@ -39,7 +39,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { finding } from "@amitkaps/markz/rules";
 import { again, ASIDE, unmerged } from "./gone.ts";
 import { type Check, type Pull, checksOn, failedCheck, pullFrom, pullNumber } from "./github.ts";
-import { nextOf, timingOf } from "./pr.ts";
+import { type Next, nextOf, timingOf } from "./pr.ts";
 import { capture } from "./reference.ts";
 import { running } from "./temp.ts";
 
@@ -73,6 +73,51 @@ export type Outcome =
   | { kind: "draft" }
   | { kind: "needs"; what: Need; head: string; words: string };
 
+/** What one reading of a pull request says: it ended, it needs the agent, or it's still waiting,
+ *  with what it was seen waiting on. */
+type Reading =
+  | { kind: "merged"; timing: string }
+  | { kind: "draft" }
+  | { kind: "needs"; what: Need; words: string }
+  | { kind: "waiting"; seen: Need | undefined };
+
+/** Why a pull request that's ready or behind won't merge by itself, in words. */
+function heldWords(seen: Need, next: Next, pr: Watched): string {
+  if (seen === "behind") {
+    return `#${pr.number} is behind main, which auto-merge doesn't fix. If you've started the next change, carry on, since its \`pnpm pr\` updates this one first. Otherwise run ${again(pr)}.`;
+  }
+  return `#${pr.number} is ${next === "update" ? "behind main" : "ready"}, but auto-merge is off, so it won't merge by itself. Someone may be holding it. ${ASIDE} If it should merge, run ${again(pr)}, which turns auto-merge on.`;
+}
+
+/** What `pr` says, read once, given what the reading before it was seen waiting on. */
+function readingOf(pr: Watched, last: Need | undefined): Reading {
+  const state = { ...pr, statusCheckRollup: pr.checks };
+  const next = nextOf(state);
+  if (next === "merged") return { kind: "merged", timing: timingOf(state) };
+  if (next === "closed") {
+    return { kind: "needs", what: "closed", words: `#${pr.number} was closed without merging.` };
+  }
+  if (next === "conflict") {
+    return { kind: "needs", what: "conflict", words: unmerged(pr, pr.checks) };
+  }
+  // A pull request behind `main` may have a failed check too, which `next` doesn't say.
+  if (failedCheck(pr.checks)) {
+    return { kind: "needs", what: "failed", words: unmerged(pr, pr.checks) };
+  }
+  if (pr.draft) {
+    // Nothing merges a draft, so with its checks finished there's nothing left to see.
+    const finished = pr.checks.length > 0 && pr.checks.every((check) => check.conclusion);
+    return finished ? { kind: "draft" } : { kind: "waiting", seen: undefined };
+  }
+  let seen: Need | undefined;
+  if (next === "update" || next === "merge") {
+    if (!pr.autoMerge) seen = "auto-merge-off";
+    else if (next === "update") seen = "behind";
+  }
+  if (seen && seen === last) return { kind: "needs", what: seen, words: heldWords(seen, next, pr) };
+  return { kind: "waiting", seen };
+}
+
 /** Watches `start` until it merges or needs the agent. */
 export async function watch(start: Pull, github: Github): Promise<Outcome> {
   const { number, headRefName: branch } = start;
@@ -100,31 +145,10 @@ export async function watch(start: Pull, github: Github): Promise<Outcome> {
     misses = 0;
     head = pr.headRefOid;
     draft = pr.draft;
-    const state = { ...pr, statusCheckRollup: pr.checks };
-    const next = nextOf(state);
-    if (next === "merged") return { kind: "merged", timing: timingOf(state) };
-    if (next === "closed") return needs("closed", `#${number} was closed without merging.`);
-    if (next === "conflict") return needs("conflict", unmerged(pr, pr.checks));
-    // A pull request behind `main` may have a failed check too, which `next` doesn't say.
-    if (failedCheck(pr.checks)) return needs("failed", unmerged(pr, pr.checks));
-    let seen: Need | undefined;
-    if (draft) {
-      // Nothing merges a draft, so with its checks finished there's nothing left to see.
-      if (pr.checks.length && pr.checks.every((check) => check.conclusion)) {
-        return { kind: "draft" };
-      }
-    } else if (next === "update" || next === "merge") {
-      if (!pr.autoMerge) seen = "auto-merge-off";
-      else if (next === "update") seen = "behind";
-    }
-    if (seen && seen === last) {
-      const words =
-        seen === "behind"
-          ? `#${number} is behind main, which auto-merge doesn't fix. If you've started the next change, carry on, since its \`pnpm pr\` updates this one first. Otherwise run ${again(pr)}.`
-          : `#${number} is ${next === "update" ? "behind main" : "ready"}, but auto-merge is off, so it won't merge by itself. Someone may be holding it. ${ASIDE} If it should merge, run ${again(pr)}, which turns auto-merge on.`;
-      return needs(seen, words);
-    }
-    last = seen;
+    const reading = readingOf(pr, last);
+    if (reading.kind === "needs") return needs(reading.what, reading.words);
+    if (reading.kind !== "waiting") return reading;
+    last = reading.seen;
     if (github.now() >= end) {
       if (draft) return { kind: "draft" };
       return needs(
