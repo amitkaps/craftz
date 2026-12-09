@@ -82,8 +82,8 @@ When cf can deploy SvelteKit, only `craftz deploy` changes, and the app needs no
 A fix never edits a file by its lines. Regular expressions depend on how a file is laid out, and most fixes that missed a real repository missed there. Each file a rule reaches is one of three kinds, and none needs a line edit.
 
 - **Files craftz owns** are written whole, from [reference/](../reference/README.md) and the repository's axes, and checked for an exact match. They're the workflows, `.github/notes.yml`, `.vscode/` and `pnpm-workspace.yaml`. What a package adds to CI, like publint or a size budget, goes in `verify`, so CI is the same everywhere.
-- **Code the repository writes** is parsed, never run. `vite.config.ts` writes out its `fmt`, `lint`, pack and browsers, and the check reads each value where it sits. The fix writes a value at its key, or adds the block, and leaves one the config works out. A static site's `cloudflare.config.ts` is read the same way, for its Worker's date and addresses.
-- **JSON** is parsed. `package.json` holds the versions and the holds, and `tsconfig.json` writes out its compiler options.
+- **Code the repository writes** is parsed, never run. `vite.config.ts` writes out its `fmt`, `lint`, pack and browsers, and the check reads each value where it sits. The fix writes a value at its key, or adds the block, and leaves one the config works out. A static site's `cloudflare.config.ts` is read the same way, for its Worker's date and addresses, and `craftz.config.ts` for the holds and the code-health record.
+- **JSON** is parsed. `package.json` holds the versions, and `tsconfig.json` writes out its compiler options.
 
 Markdown is read by its headings, like `AGENTS.md`'s sections, since a heading is the structure. A fix that moved repositories off an old layout is deleted once every repository is past it, so the edits don't pile up.
 
@@ -141,14 +141,15 @@ A finding is one of three, each printed in markz's line, as prose and markz prin
 
 A repository can't turn a rule off, and can't make its warning a note. It can hold a rule, which lets that rule's warning pass, and only a rule craftz marks as holdable, one a tool can block, like a tool's version or the deploy. A hold on any other rule is an error. The hold lives in the repository it holds, so adding or dropping one is that repository's own pull request, with no craftz release. A hold whose rule stops drifting is an error until it's taken out, so none outlives its reason.
 
-A hold is a field in the repository's `package.json`, from a rule's id to its reason, which says when to look again. `check` reads `package.json` already, and a fix edits JSON without a regular expression. An option to `craftz()` was ruled out, since `check` would have to load `vite.config.ts` to find it.
+A hold is a field in the repository's `craftz.config.ts`, from a rule's id to its reason, which says when to look again. The file is parsed, never run, so it holds only literals. Holds were in `package.json` once, and [`tools-craftz-config`](rules.md#tools-craftz-config) says why they left. An option to `craftz()` was ruled out, since `check` would have to load `vite.config.ts` to find it.
 
-```json
-"craftz": {
-  "hold": {
-    "tools-typescript": "svelte-check accepts TypeScript 5 and 6 only. Move when its peer range takes 7."
-  }
-}
+```ts
+export default {
+  hold: {
+    "tools-typescript":
+      "svelte-check accepts TypeScript 5 and 6 only. Move when its peer range takes 7.",
+  },
+};
 ```
 
 A note that reads npm, like a newer craftz or a graduated beta, is `status`'s, not `check`'s, so a `verify` never waits on npm. It's left out when npm can't be reached.

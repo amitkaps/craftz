@@ -22,14 +22,14 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type Pkg, readPkg } from "./reference.ts";
+import { type Departures, departuresAt, moveDepartures, setDepartures } from "./departures.ts";
+import type { Pkg } from "./reference.ts";
 import { CLOUDFLARE_RULES } from "./rules/cloudflare.ts";
 import { AGENTS_RULES, DOCS_RULES } from "./rules/docs.ts";
 import { GITHUB_RULES } from "./rules/github.ts";
 import { RELEASES_RULES } from "./rules/releases.ts";
 import { SCRIPT_RULES } from "./rules/scripts.ts";
 import { TOOLCHAIN_RULES, VERSION_RULES } from "./rules/tools.ts";
-import { writePkg } from "./rules/shared.ts";
 import type { Finding, Repo } from "./survey.ts";
 
 export { type Shape, listed, shipping } from "./rules/docs.ts";
@@ -78,11 +78,14 @@ export const RENAMED: Record<string, string> = {
   ),
 };
 
-/** A package's holds, each under its rule's current id. */
-export const holdsOf = (pkg: Pkg): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(pkg.craftz?.hold ?? {}).map(([id, reason]) => [RENAMED[id] ?? id, reason]),
-  );
+/** A repository's holds, each under its rule's current id, and none where its departures can't
+ *  be read. */
+export const holdsOf = (departures: Departures | string): Record<string, string> =>
+  typeof departures === "string"
+    ? {}
+    : Object.fromEntries(
+        Object.entries(departures.hold ?? {}).map(([id, reason]) => [RENAMED[id] ?? id, reason]),
+      );
 
 export const RULES: Rule[] = [
   ...VERSION_RULES,
@@ -119,12 +122,12 @@ function snapshot(dir: string, top = dir, found = new Map<string, string>()): Ma
  */
 export function fixFiles(dir: string, std: string): string[] {
   const before = snapshot(dir);
-  const pkg = readPkg(dir);
-  const held = holdsOf(pkg);
-  if (pkg.craftz?.hold && Object.keys(pkg.craftz.hold).some((id) => id in RENAMED)) {
-    pkg.craftz.hold = held;
-    writePkg(dir, pkg);
-  }
+  moveDepartures(dir);
+  const departures = departuresAt(dir);
+  const held = holdsOf(departures);
+  const old = typeof departures === "string" ? [] : Object.keys(departures.hold ?? {});
+  const renamed = old.filter((id) => id in RENAMED);
+  if (renamed.length) setDepartures(dir, { hold: held }, renamed);
   for (const rule of RULES)
     if (rule.fix?.in === "files" && !held[rule.id]) rule.fix.apply(dir, std);
   const after = snapshot(dir);

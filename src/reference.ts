@@ -99,6 +99,7 @@ export type Pkg = {
   scripts?: Record<string, string>;
   engines?: { node?: string };
   // The rules this repository holds, each with its reason, as the rules' Holds say.
+  // Where `craftz.config.ts` once was, which `tools-craftz-config`'s fix moves there.
   craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
 };
 

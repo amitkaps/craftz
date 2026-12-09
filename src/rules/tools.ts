@@ -27,6 +27,7 @@ import { unlike, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
 import { lowered, recorded, healthDrift, placesIn } from "../health.ts";
+import { departuresAt, moveDepartures, setDepartures } from "../departures.ts";
 import type { Rule } from "../rules.ts";
 import {
   EDITOR,
@@ -77,12 +78,12 @@ const ignored = (vite: string): string[] => {
 /** Lowers the code-health record in `dir` to each count found, and never raises it. `pr` runs it
  *  before `verify`, so a change that makes the code healthier records it. */
 export function lowerHealth(dir: string): void {
-  const pkg = readPkg(dir);
-  const record = recorded(pkg.craftz?.codeHealth);
+  const departures = departuresAt(dir);
+  if (typeof departures === "string") return;
+  const record = recorded(departures.codeHealth);
   const places = placesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
   if (typeof record === "string" || !places) return;
-  pkg.craftz = { ...pkg.craftz, codeHealth: lowered(places, record) };
-  writePkg(dir, pkg);
+  setDepartures(dir, { codeHealth: lowered(places, record) });
 }
 
 // What a config sets otherwise than `values`, a value at a time.
@@ -220,10 +221,11 @@ export const TOOLCHAIN_RULES: Rule[] = [
   },
   {
     id: "tools-code-health",
-    check: ({ dir, pkg, files, vitePlus: own }) => {
+    check: ({ dir, departures, files, vitePlus: own }) => {
       // Oxlint runs in the folder, so a repository read some other way isn't measured.
       if (!own || !dir) return undefined;
-      const record = recorded(pkg.craftz?.codeHealth);
+      if (typeof departures === "string") return { drift: [], unchecked: departures };
+      const record = recorded(departures.codeHealth);
       if (typeof record === "string") return drifted([record]);
       const places = placesIn(dir, ignored(files["vite.config.ts"] ?? ""));
       if (!places) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
@@ -233,6 +235,14 @@ export const TOOLCHAIN_RULES: Rule[] = [
       return { value, drift: healthDrift(places, record) };
     },
     fix: { in: "files", apply: lowerHealth },
+  },
+  {
+    id: "tools-craftz-config",
+    check: ({ pkg }) =>
+      drifted(
+        pkg.craftz === undefined ? [] : ["package.json has craftz, which goes in craftz.config.ts"],
+      ),
+    fix: { in: "files", apply: moveDepartures },
   },
   {
     id: "tools-fmt",

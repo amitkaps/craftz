@@ -71,29 +71,5 @@
   "engines": {
     "node": ">=26.14.0"
   },
-  "packageManager": "pnpm@12.26.0",
-  "craftz": {
-    "codeHealth": {
-      "complexity": {
-        "target": 20,
-        "over": 1
-      },
-      "functionLoc": {
-        "target": 50,
-        "over": 11
-      },
-      "depth": {
-        "target": 4,
-        "over": 0
-      },
-      "params": {
-        "target": 4,
-        "over": 4
-      },
-      "fileLoc": {
-        "target": 300,
-        "over": 7
-      }
-    }
-  }
+  "packageManager": "pnpm@12.26.0"
 }

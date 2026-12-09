@@ -42,7 +42,7 @@ export type Target = {
 async function ruled(repo: string, pkg: Pkg, rule: Rule): Promise<string[]> {
   const [rules, labels] = await Promise.all([branchRules(repo), repoLabels(repo)]);
   for (const found of [rules, labels]) if (found instanceof Error) throw found;
-  const it: Repo = { pkg, files: {}, deps: {}, rules, labels };
+  const it: Repo = { pkg, departures: {}, files: {}, deps: {}, rules, labels };
   return rule.check(it)?.drift ?? [];
 }
 

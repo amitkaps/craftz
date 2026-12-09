@@ -7,9 +7,10 @@
  */
 import { tmp } from "./temp.ts";
 import { expect, test } from "vite-plus/test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { here, type Pkg } from "../src/reference.ts";
+import { type Departures, departuresAt } from "../src/departures.ts";
+import { here } from "../src/reference.ts";
 import { RULES } from "../src/rules.ts";
 import { checkFolder } from "../src/survey.ts";
 import { MEASURES, NONE, lowered, recorded, healthDrift, placesIn } from "../src/health.ts";
@@ -73,16 +74,12 @@ test("a record only goes down, and a count over it names each place", () => {
   expect(lowered(places, before)).toEqual(at(2));
   // What isn't a measure's target and count is named, so a typo doesn't pass unread.
   expect(recorded(at(2))).toEqual(at(2));
-  expect(recorded({ param: { target: 4, over: 1 } })).toBe(
-    "craftz.codeHealth.param isn't a measure",
-  );
-  expect(recorded({ params: 1 })).toBe(
-    "craftz.codeHealth.params isn't a target and a count over it",
-  );
+  expect(recorded({ param: { target: 4, over: 1 } })).toBe("codeHealth.param isn't a measure");
+  expect(recorded({ params: 1 })).toBe("codeHealth.params isn't a target and a count over it");
   expect(recorded({ params: { target: 4, over: -1 } })).toBe(
-    "craftz.codeHealth.params isn't a target and a count over it",
+    "codeHealth.params isn't a target and a count over it",
   );
-  expect(recorded([])).toBe("craftz.codeHealth isn't an object of measures");
+  expect(recorded([])).toBe("codeHealth isn't an object of measures");
 });
 
 test("tools-code-health checks a folder, and its fix records the counts", async () => {
@@ -98,8 +95,8 @@ test("tools-code-health checks a folder, and its fix records the counts", async 
   expect(await size()).toHaveLength(MEASURES.length);
   const fix = RULES.find((r) => r.id === "tools-code-health")?.fix;
   if (fix?.in === "files") fix.apply(dir, here);
-  const read = () => (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Pkg).craftz;
-  expect(read()?.codeHealth).toMatchObject({
+  const read = () => departuresAt(dir) as Departures;
+  expect(read().codeHealth).toMatchObject({
     params: { target: 4, over: 1 },
     complexity: { target: 20, over: 0 },
   });
@@ -110,5 +107,5 @@ test("tools-code-health checks a folder, and its fix records the counts", async 
     "has 2 functions with over 4 parameters, over the 1 recorded: src/wide.ts:1, src/wider.ts:1",
   ]);
   if (fix?.in === "files") fix.apply(dir, here);
-  expect(read()?.codeHealth).toMatchObject({ params: { target: 4, over: 1 } });
+  expect(read().codeHealth).toMatchObject({ params: { target: 4, over: 1 } });
 });
