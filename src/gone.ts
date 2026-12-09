@@ -39,7 +39,7 @@
  * first. One git won't remove, such as one with changes, is kept with its branch, and `gone` goes on.
  *
  * Then it writes `outline.md` ([the outline](#the-outline)). What may need doing prints after that,
- * since an agent often reads only [a command's last lines](pr.ts#verifys-output). First comes how
+ * since an agent often reads only [a command's last lines](quietly.ts). First comes how
  * the latest `browser` run on `main` ended ([the browser result](browser.ts)), then each branch it
  * kept, and last why the pull request on the branch you're on can't merge.
  *

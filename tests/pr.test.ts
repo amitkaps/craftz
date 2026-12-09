@@ -369,7 +369,7 @@ test("gone starts again what couldn't start, and says to push for what GitHub wo
 function quiet(code: number, live = false) {
   const base = tmp("craftz-own-");
   const noisy = `console.log("a test's noise"); console.error("the cause"); process.exit(${code})`;
-  const from = pathToFileURL(join(import.meta.dirname, "..", "src", "pr.ts")).href;
+  const from = pathToFileURL(join(import.meta.dirname, "..", "src", "quietly.ts")).href;
   const script = `import { quietly } from ${JSON.stringify(from)};
 quietly([process.execPath, "-e", ${JSON.stringify(noisy)}], ${live});`;
   const ran = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
