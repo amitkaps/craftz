@@ -1,8 +1,8 @@
 /** @prose
  * # The held tools' test
  *
- * npm and nodejs.org are stood in for here. pnpm, the Node floor and a beta are listed when a
- * newer version exists, left out when they're current, and named when they can't be compared.
+ * npm and nodejs.org are stood in for here. pnpm and the Node floor are listed when a newer
+ * version exists, left out when they're current, and named when they can't be compared.
  * Taking one writes it everywhere the reference states it, and the cloud setup script's own
  * versions are run as bash after the take.
  */
@@ -27,7 +27,7 @@ const reference = {
     packageManager: { name: "pnpm", version: "12.16.1" },
     runtime: { version: ">=26.13.0" },
   },
-  devDependencies: { cf: "1.0.0-beta.21", "vite-plus": "1.5.0" },
+  devDependencies: { "vite-plus": "1.5.0" },
 };
 
 const versions =
@@ -35,37 +35,19 @@ const versions =
   async (name) =>
     known[name];
 
-test("a newer pnpm, Node and beta build are listed", async () => {
-  const found = await heldTools(
-    reference,
-    versions({ pnpm: "12.18.0", node: "26.14.0", cf: "1.0.0-beta.28" }),
-  );
-  expect(found).toEqual([
-    "pnpm 12.18.0, from 12.16.1",
-    "node 26.14.0, from 26.13.0",
-    "cf 1.0.0-beta.28, from 1.0.0-beta.21",
-  ]);
+test("a newer pnpm and Node are listed", async () => {
+  const found = await heldTools(reference, versions({ pnpm: "12.18.0", node: "26.14.0" }));
+  expect(found).toEqual(["pnpm 12.18.0, from 12.16.1", "node 26.14.0, from 26.13.0"]);
 });
 
 test("a tool at its newest version isn't listed", async () => {
-  const found = await heldTools(
-    reference,
-    versions({ pnpm: "12.16.1", node: "26.13.0", cf: "1.0.0-beta.21" }),
-  );
+  const found = await heldTools(reference, versions({ pnpm: "12.16.1", node: "26.13.0" }));
   expect(found).toEqual([]);
 });
 
 test("a tool that couldn't be read is named, not skipped", async () => {
-  const found = await heldTools(reference, versions({ pnpm: "12.16.1", cf: "1.0.0-beta.21" }));
+  const found = await heldTools(reference, versions({ pnpm: "12.16.1" }));
   expect(found).toEqual(["node wasn't checked, since no version was read"]);
-});
-
-test("a release of a beta is left to the libraries' majors", async () => {
-  const found = await heldTools(
-    reference,
-    versions({ pnpm: "12.16.1", node: "26.13.0", cf: "1.0.0" }),
-  );
-  expect(found).toEqual([]);
 });
 
 test("versions compare by their numbers, and a tag's number counts", () => {
@@ -77,18 +59,12 @@ test("versions compare by their numbers, and a tag's number counts", () => {
 // pnpm 12's `outdated` lists both as dev dependencies, and updating one rewrites a floor as an exact
 // version, so `bump` skips what `heldTools` lists.
 test("the tools bump never updates are the ones heldTools lists", async () => {
-  const listed = await heldTools(
-    reference,
-    versions({ pnpm: "99.0.0", node: "99.0.0", cf: "1.0.0-beta.21" }),
-  );
+  const listed = await heldTools(reference, versions({ pnpm: "99.0.0", node: "99.0.0" }));
   expect([...HELD_BY_HAND].sort()).toEqual(listed.map((line) => line.split(" ")[0]!).sort());
 });
 
 test("taking a tool writes it everywhere the reference states it, and nothing else", async () => {
-  const newer = await newerTools(
-    reference,
-    versions({ pnpm: "12.18.0", node: "26.14.0", cf: "1.0.0-beta.28" }),
-  );
+  const newer = await newerTools(reference, versions({ pnpm: "12.18.0", node: "26.14.0" }));
   const pkg = {
     ...reference,
     engines: { node: ">=26.13.0" },
@@ -99,13 +75,9 @@ test("taking a tool writes it everywhere the reference states it, and nothing el
       packageManager: { name: "pnpm", version: "12.18.0" },
       runtime: { version: ">=26.14.0" },
     },
-    devDependencies: { cf: "1.0.0-beta.21", "vite-plus": "1.5.0" },
+    devDependencies: { "vite-plus": "1.5.0" },
     engines: { node: ">=26.14.0" },
     packageManager: "pnpm@12.18.0",
-  });
-  expect(taking(pkg, chosen(newer, ["cf"])).devDependencies).toEqual({
-    cf: "1.0.0-beta.28",
-    "vite-plus": "1.5.0",
   });
 });
 
@@ -117,10 +89,7 @@ test("a tool named to take with no newer version stops the run, saying why", asy
 
 test("the cloud setup script falls back to the versions taken", async () => {
   const script = join(import.meta.dirname, "..", "reference", "cloud-setup.sh");
-  const newer = await newerTools(
-    reference,
-    versions({ pnpm: "99.1.0", node: "99.2.0", cf: "1.0.0-beta.21" }),
-  );
+  const newer = await newerTools(reference, versions({ pnpm: "99.1.0", node: "99.2.0" }));
   const copy = join(tmp("craftz-setup-"), "cloud-setup.sh");
   writeFileSync(copy, setupTaking(readFileSync(script, "utf8"), newer));
   // A reference that can't be fetched leaves the script on its own versions.

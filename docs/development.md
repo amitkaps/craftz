@@ -18,8 +18,6 @@ A change to how things are done starts here, in [the rules](rules.md) and in [th
 
 `pnpm craftz check ../markz` runs the rules from source on another checkout, to see what a change asks of it before it's released. What the change taught goes in [the lessons](lessons.md), in the same pull request.
 
-`tools-beta`'s list of betas is read from its line, as each name in backticks, so that line puts nothing else in backticks.
-
 ### Writing a rule
 
 [The rules](rules.md) are read by an agent in another repository, in the middle of a task, one part at a time from `craftz rules <part>`. So they're instructions with a little context: what to do, then why, in a sentence.
@@ -44,11 +42,11 @@ The test for a part is to halve it. Keep what an agent does and the one reason f
 
 Two values are worked out from source, the browsers from browser-compat-data and the Workers' date from the workerd the reference's cf depends on, kept in [src/workerd.json](../src/workerd.json). `vp pack` writes them in, as [src/pinned.ts](../src/pinned.ts) says, and leaves browser-compat-data out of the bundle. `pnpm pack` and running `dist/cli.js` from the unpacked tarball shows what a user gets.
 
-## Beta packages
+## cf
 
-The packages still on a beta are the ones [`tools-beta`](rules.md#tools-beta) names, and `package.json` has their builds. align leaves them alone, since their tags don't say which build goes with which, and `pnpm bump` lists a newer build under `Left for review`, with a newer pnpm or Node, so one isn't missed. `pnpm bump --take cf` takes one, with the workerd it depends on, which sets the Workers' date. One is listed once npm's latest for it is a release at the beta's major or later.
+[`tools-cf`](rules.md#tools-cf) holds `cf` to the reference's version, and `pnpm bump` moves it like any other library. The workerd it brings sets the Workers' compatibility date, so the bump reads that workerd from npm into [src/workerd.json](../src/workerd.json). A move also changes the date, so update craftz's own `cloudflare.config.ts` and the docs that show it.
 
-A newer beta is moved by hand too. Pin it in the reference's `package.json`, after reading its `engines`. The next run from source reads the workerd it brings from npm into [src/workerd.json](../src/workerd.json), whose date is the Workers' compatibility date, so commit that with it. To move one to its release, pin the release and take it out of `tools-beta`. A beta never deploys a static site, so check what cf does do. Run `pnpm run verify`, then `pnpm craftz status` and `pnpm craftz settings --check` on a site or two. The tests can't call cf's commands, since they need a login, and a release can rename one. A move also changes the compatibility date, so update craftz's own `cloudflare.config.ts` and the docs that show it. Only base deploys with wrangler, so it's the one place a deploy is worth trying.
+The tests can't call cf's commands, since they need a login, and a release can rename one. So after a cf moves, run `pnpm craftz status` and `pnpm craftz settings --check` on a site or two. Only base deploys with wrangler, so it's the one place a deploy is worth trying.
 
 ## Playwright
 

@@ -33,7 +33,6 @@ import { TOOLCHAIN_RULES, VERSION_RULES } from "./rules/tools.ts";
 import type { Finding, Repo } from "./survey.ts";
 
 export { type Shape, listed, shipping } from "./rules/docs.ts";
-export { betas } from "./rules/tools.ts";
 
 export type Fix =
   | { in: "files"; apply: (dir: string, std: string) => void }

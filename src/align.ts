@@ -126,8 +126,8 @@ async function sh(dir: string, log: string[], cmd: string, ...args: string[]): P
  * major, as npm's ranges treat it. Our own packages are taken at any version, since their numbers
  * only count releases, and what a release changes is in its notes.
  *
- * A pre-release is pinned by hand, as [development.md](../docs/development.md#beta-packages)
- * says, since its tags don't say which build goes with which. Once npm's latest for it is a
+ * A pre-release is pinned by hand, as [`tools-beta`](../docs/rules.md#tools-beta) says, since its
+ * tags don't say which build goes with which. Once npm's latest for it is a
  * release at its major or later, that's listed too.
  */
 function breaking(from: string, to: string): boolean {
@@ -201,7 +201,7 @@ async function updateReference(dir: string, log: string[]): Promise<string[]> {
  * A bump that pushed straight away merged a new Vite+ before anyone was asked about it. A preview
  * runs `verify` in its clone, so what it would take can be read before any of it is merged.
  *
- * pnpm, Node and the betas are listed under Left for review and never taken on their own.
+ * pnpm and Node are listed under Left for review and never taken on their own.
  * `--take` names the ones to take, in the preview and again with `--push`, and each goes
  * everywhere the reference states it. Before, each was moved by hand, five edits in four files.
  */
@@ -209,6 +209,9 @@ async function moveReference(dir: string, log: string[]): Promise<string[]> {
   await sh(dir, log, "pnpm", "install", "--ignore-scripts");
   // `@playwright/test` is held to the version whose Chromium the cloud image ships.
   const majors = await update(dir, log, ["@playwright/test"]);
+  // cf moves with the rest, and the workerd it brings sets the Workers' date.
+  const cf = readPkg(dir).devDependencies?.["cf"];
+  if (cf) pinWorkerd(cf, join(dir, "..", "src", "workerd.json"));
   const found = await newerTools(readPkg(dir));
   const taken = chosen(found, take);
   if (taken.length) takeTools(dir, taken);
@@ -221,8 +224,6 @@ function takeTools(dir: string, taken: Newer[]): void {
   writePkg(dir, taking(readPkg(dir), taken));
   const setup = join(dir, "cloud-setup.sh");
   writeFileSync(setup, setupTaking(readFileSync(setup, "utf8"), taken));
-  const cf = taken.find((it) => it.name === "cf");
-  if (cf) pinWorkerd(cf.newest, join(dir, "..", "src", "workerd.json"));
 }
 
 /** @prose

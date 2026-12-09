@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { BROWSERS } from "../src/browsers.ts";
 import { COMPATIBILITY_DATE } from "../src/runtime.ts";
 import { valueAt } from "../src/config.ts";
-import { RENAMED, betas, RULES } from "../src/rules.ts";
+import { RENAMED, RULES } from "../src/rules.ts";
 import { RULED, keyed, written } from "../src/ruled.ts";
 import { type FormatConfig, format } from "vite-plus/fmt";
 import { partNames, parts, printed, printedPart, stated } from "../src/stated.ts";
@@ -137,24 +137,23 @@ test("AGENTS.md names the parts the rules have, and no other", () => {
   expect(named).toEqual(new Set(partNames().filter((it) => it !== "practice")));
 });
 
-test("only the rules' betas are on a pre-release, each an exact build", () => {
+test("only an ignored library is on a pre-release, at an exact build", () => {
   const rule = RULES.find((r) => r.id === "tools-beta");
   const drift = (deps: Record<string, string>) =>
     rule?.check({ deps, files: {} } as unknown as Repo)?.drift;
-  const [beta = ""] = betas();
-  expect(drift({ [beta]: "1.0.0-beta.17" })).toEqual([]);
-  expect(drift({ [beta]: "^1.0.0-beta.17" })).toEqual([
-    `${beta} is ^1.0.0-beta.17, not an exact build`,
-  ]);
   expect(drift({ zod: "4.0.0-beta.1" })).toEqual(["zod is on a pre-release, 4.0.0-beta.1"]);
-  const ignored = (reason: string) =>
+  const ignored = (reason: string, version = "0.0.9-nightly.1") =>
     rule?.check({
-      deps: { gofish: "0.0.9-nightly.1" },
+      deps: { gofish: version },
       files: {
         "pnpm-workspace.yaml": `updateConfig:\n  ignoreDependencies:\n${reason}    - gofish\n`,
       },
     } as unknown as Repo)?.drift;
-  expect(ignored("    # The nightly draws the mosaic.\n")).toEqual([]);
+  const reason = "    # The nightly draws the mosaic.\n";
+  expect(ignored(reason)).toEqual([]);
+  expect(ignored(reason, "^0.0.9-nightly.1")).toEqual([
+    "gofish is ^0.0.9-nightly.1, not an exact build",
+  ]);
   expect(ignored("")).toEqual(["gofish is on a pre-release, 0.0.9-nightly.1"]);
   expect(drift({ zod: "^4.0.0", vite: "npm:@voidzero-dev/vite-plus-core@1.3.0" })).toBeUndefined();
 });
@@ -1136,10 +1135,9 @@ directory = ".svelte-kit/cloudflare"
   expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(pkg);
 });
 
-test("the betas this repository is on are the ones the rules name", () => {
+test("the reference is on no pre-release", () => {
   const deps = { ...standard.dependencies, ...standard.devDependencies };
-  const pre = Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""));
-  expect(pre.sort()).toEqual([...betas()].sort());
+  expect(Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""))).toEqual([]);
 });
 
 test("a package's ruleset requires label next to ci, and others only ci", () => {

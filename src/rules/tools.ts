@@ -41,7 +41,6 @@ import {
   heldIn,
   pin,
 } from "./shared.ts";
-import { stated } from "../stated.ts";
 
 /** @prose
  * # The toolchain
@@ -371,19 +370,8 @@ export const EXACT = /^\d+\.\d+\.\d+$/;
 export const behind = (value: string, want: string) =>
   value.localeCompare(want, "en", { numeric: true }) < 0;
 
-/** @prose
- * # The betas
- *
- * The packages `tools-beta` names, as code in its line of the rules, so the list is kept
- * in one place. A version is a pre-release when its numbers are followed by a tag, as in
- * `1.0.0-beta.17`, behind a range or not.
- */
-export const betas = (): string[] =>
-  [
-    ...(stated()
-      .find((rule) => rule.id === "tools-beta")
-      ?.text.matchAll(/`([^`]+)`/g) ?? []),
-  ].flatMap((match) => match[1] ?? []);
+// A version is a pre-release when its numbers are followed by a tag, as in `1.0.0-beta.17`, behind
+// a range or not.
 export const PRERELEASE = /^[\^~<>=]*\d+\.\d+\.\d+-/;
 
 export const node = standard.devEngines?.runtime;
@@ -492,8 +480,8 @@ export const VERSION_RULES: Rule[] = [
       const ignored = (text ? heldIn(text).held : []).filter((it) => it.reason);
       return drifted(
         pre.flatMap(([name, value]) => {
-          const allowed = betas().includes(name) || ignored.some((it) => it.name === name);
-          if (!allowed) return [`${name} is on a pre-release, ${value}`];
+          if (!ignored.some((it) => it.name === name))
+            return [`${name} is on a pre-release, ${value}`];
           return /^\d/.test(value) ? [] : [`${name} is ${value}, not an exact build`];
         }),
       );

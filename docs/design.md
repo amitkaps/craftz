@@ -136,7 +136,7 @@ A repository is checked against the version it installs, never craftz's latest. 
 A finding is one of three, each printed in markz's line, as prose and markz print theirs: `craftz: warning: tools-markz: …`.
 
 - **A warning** is drift from a rule. It fails `craftz check`, so it fails `verify` and the pull request, unless the repository holds the rule. A held rule's warning ends with `; held: <reason>`, and `check` still passes.
-- **A note** says something worth knowing with nothing drifted, like a newer craftz, a `verify` over its target or a beta that's graduated. It never fails.
+- **A note** says something worth knowing with nothing drifted, like a newer craftz or a `verify` over its target. It never fails.
 - **An error** is a command that can't run, like `craftz rules` given an id no rule has. It always fails.
 
 A repository can't turn a rule off, and can't make its warning a note. It can hold a rule, which lets that rule's warning pass, and only a rule craftz marks as holdable, one a tool can block, like a tool's version or the deploy. A hold on any other rule is an error. The hold lives in the repository it holds, so adding or dropping one is that repository's own pull request, with no craftz release. A hold whose rule stops drifting is an error until it's taken out, so none outlives its reason.
@@ -152,7 +152,7 @@ export default {
 };
 ```
 
-A note that reads npm, like a newer craftz or a graduated beta, is `status`'s, not `check`'s, so a `verify` never waits on npm. It's left out when npm can't be reached.
+A note that reads npm, like a newer craftz, is `status`'s, not `check`'s, so a `verify` never waits on npm. It's left out when npm can't be reached.
 
 An app that deploys with wrangler while cf can't build it holds `cloudflare-config`. Its `wrangler.toml` is its own until the hold goes, and no rule describes it.
 

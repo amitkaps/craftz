@@ -196,7 +196,7 @@ export function next(rows: Row[], local: boolean): string[] {
   }
   if (rows.some((r) => r.review.length)) {
     steps.push(
-      "Decide each line under Left for review. A new major, or a pnpm, Node or beta version that is pinned by hand, isn't taken for you, and none of it blocks a release. To take pnpm, Node or a beta, preview it with `pnpm bump --take <names>`, the names joined by commas, and push it with `pnpm bump --push --take <names>`. To take a major, change its version in the reference, open a pull request with `pnpm pr`, and run `pnpm bump` again. To leave one, do nothing, and the next bump lists it again.",
+      "Decide each line under Left for review. A new major, or a pnpm or Node version that is pinned by hand, isn't taken for you, and none of it blocks a release. To take pnpm or Node, preview it with `pnpm bump --take <names>`, the names joined by commas, and push it with `pnpm bump --push --take <names>`. To take a major, change its version in the reference, open a pull request with `pnpm pr`, and run `pnpm bump` again. To leave one, do nothing, and the next bump lists it again.",
     );
   }
   const changed = rows.some((r) => (local ? r.status === "verified" : r.pr));
