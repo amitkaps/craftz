@@ -21,7 +21,7 @@ import {
   standard,
 } from "../reference.ts";
 import { existsSync } from "node:fs";
-import { at, exported, jsonc, literal, valueAt } from "../config.ts";
+import { at, exported, jsonc, literal, nodes, valueAt } from "../config.ts";
 import { type Worker, workerIn } from "../worker.ts";
 import { unlike, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
@@ -69,10 +69,21 @@ export function tsconfigIn(text: string): Tsconfig | undefined {
   return parsed && typeof parsed === "object" ? (parsed as Tsconfig) : undefined;
 }
 
-// The files a config's lint leaves out, where it writes them as a list.
-const ignored = (vite: string): string[] => {
-  const patterns = valueAt(vite, ["lint", "ignorePatterns"]);
-  return Array.isArray(patterns) ? patterns.filter((it) => typeof it === "string") : [];
+// The files a config's lint leaves out, or why they can't be read. A list worked out in code
+// can't be, and measuring without it would reach a file left out on purpose, like a fixture that
+// doesn't parse.
+const ignored = (vite: string): string[] | string => {
+  const node = at(exported(vite), ["lint", "ignorePatterns"]);
+  if (!node) return [];
+  const patterns = literal(node);
+  const written =
+    node.type === "ArrayExpression" &&
+    Array.isArray(patterns) &&
+    patterns.length === nodes(node["elements"]).length &&
+    patterns.every((it) => typeof it === "string");
+  return written
+    ? patterns
+    : "lint.ignorePatterns isn't a list written out, so the files it leaves out can't be told apart";
 };
 
 /** Lowers the code-health record in `dir` to each count found, and never raises it. `pr` runs it
@@ -81,8 +92,10 @@ export function lowerHealth(dir: string): void {
   const departures = departuresAt(dir);
   if (typeof departures === "string") return;
   const record = recorded(departures.codeHealth);
-  const places = placesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
-  if (typeof record === "string" || !places) return;
+  const patterns = ignored(read(join(dir, "vite.config.ts")));
+  if (typeof record === "string" || typeof patterns === "string") return;
+  const places = placesIn(dir, patterns);
+  if (!places) return;
   setDepartures(dir, { codeHealth: lowered(places, record) });
 }
 
@@ -227,7 +240,9 @@ export const TOOLCHAIN_RULES: Rule[] = [
       if (typeof departures === "string") return { drift: [], unchecked: departures };
       const record = recorded(departures.codeHealth);
       if (typeof record === "string") return drifted([record]);
-      const places = placesIn(dir, ignored(files["vite.config.ts"] ?? ""));
+      const patterns = ignored(files["vite.config.ts"] ?? "");
+      if (typeof patterns === "string") return drifted([patterns]);
+      const places = placesIn(dir, patterns);
       if (!places) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
       const value = Object.entries(places)
         .map(([name, found]) => `${name} ${found.length}`)
