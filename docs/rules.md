@@ -3,7 +3,7 @@
 How every repository builds, checks, deploys and releases, and the practice its code follows. Each rule is an instruction with its reason. `craftz check` names each rule a repository has drifted from by its id, and `craftz rules <id>` prints that rule.
 
 - **Yours.** Your code, your own libraries, and your own scripts, lint rules, workflows and docs. A part's **Yours.** line says what's yours in it.
-- **craftz's.** Whatever a rule names. A rule changes in craftz, never in one repository, so every repository moves together. `craftz fix` writes what can be automated.
+- **The shared core.** Whatever a rule names, like the shared tools' versions and settings, the same in every repository. A rule changes in craftz, never in one repository, so every repository moves together. `craftz fix` writes what can be automated.
 - **When a tool blocks a rule,** hold it in `craftz.config.ts` with the reason, as [Holds](#holds) says.
 
 **The reference** is craftz's copy of each shared file, in `node_modules/@amitkaps/craftz/reference/` and [on the site](../reference/README.md). A rule that says "the reference's" means the value there, which `craftz check` reads.
