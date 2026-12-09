@@ -55,6 +55,7 @@ import {
 } from "./github.ts";
 import { capture } from "./reference.ts";
 import { LABELS } from "./settings.ts";
+import { lowerHealth } from "./rules/tools.ts";
 import { discard, temporary } from "./temp.ts";
 
 function fail(message: string): never {
@@ -370,6 +371,7 @@ export async function pr(given: Parsed): Promise<void> {
   if (left.length) fail(conflictAdvice(left));
   // A repository without `fix` is one `scripts-required` reports, so `pr` doesn't stop on it too.
   step("pnpm", "run", "--if-present", "fix");
+  lowerHealth(".");
   if (output("git", "status", "--porcelain")) {
     step("git", "add", "--all");
     step("git", "commit", "--quiet", "--message", title);

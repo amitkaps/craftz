@@ -74,6 +74,17 @@ const ignored = (vite: string): string[] => {
   return Array.isArray(patterns) ? patterns.filter((it) => typeof it === "string") : [];
 };
 
+/** Lowers the code-health record in `dir` to each count found, and never raises it. `pr` runs it
+ *  before `verify`, so a change that makes the code healthier records it. */
+export function lowerHealth(dir: string): void {
+  const pkg = readPkg(dir);
+  const record = recorded(pkg.craftz?.codeHealth);
+  const places = placesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
+  if (typeof record === "string" || !places) return;
+  pkg.craftz = { ...pkg.craftz, codeHealth: lowered(places, record) };
+  writePkg(dir, pkg);
+}
+
 // What a config sets otherwise than `values`, a value at a time.
 export const unruled = (vite: string, values: Config): string[] =>
   unlike(vite, values).map(([path, want]) => {
@@ -221,17 +232,7 @@ export const TOOLCHAIN_RULES: Rule[] = [
         .join(", ");
       return { value, drift: healthDrift(places, record) };
     },
-    fix: {
-      in: "files",
-      apply: (dir) => {
-        const pkg = readPkg(dir);
-        const record = recorded(pkg.craftz?.codeHealth);
-        const places = placesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
-        if (typeof record === "string" || !places) return;
-        pkg.craftz = { ...pkg.craftz, codeHealth: lowered(places, record) };
-        writePkg(dir, pkg);
-      },
-    },
+    fix: { in: "files", apply: lowerHealth },
   },
   {
     id: "tools-fmt",

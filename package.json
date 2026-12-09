@@ -76,11 +76,11 @@
     "codeHealth": {
       "complexity": {
         "target": 20,
-        "over": 5
+        "over": 4
       },
       "functionLoc": {
         "target": 50,
-        "over": 15
+        "over": 14
       },
       "depth": {
         "target": 4,
