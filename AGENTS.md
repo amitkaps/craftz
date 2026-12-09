@@ -4,7 +4,7 @@ craftz — one way to build, check, deploy and release.
 
 ## craftz
 
-This repository follows [craftz's rules](https://craftz.amitkaps.com/docs/rules.md). Before writing a command or a test, or changing the toolchain, scripts, versions, CI or deploys, run `pnpm craftz rules <part>` for the part you touch. Each part prints followed by `practice`, the rules for any change. `pnpm craftz check` names each rule this repository has drifted from, by id. Rules change in craftz, so don't change one here alone. `pnpm craftz upgrade` brings a new release, and `pnpm craftz fix` writes what can be automated. Where a tool blocks a rule, add a hold in `craftz.config.ts` with its reason, as `pnpm craftz rules holds` says.
+This repository follows [craftz's rules](https://craftz.amitkaps.com/docs/rules.md). Before writing a command or a test, or changing the toolchain, scripts, versions, CI or deploys, run `pnpm craftz rules <part>` for the part you touch. Each part prints followed by `practice`, the rules for any change. `pnpm craftz check` names each rule this repository has drifted from, by id. craftz owns only what a rule names, like the shared tools' versions and settings, and a rule changes in craftz, never here alone. The rest is this repository's own to add to, like its libraries and its own lint rules, plugins, ignore patterns, scripts and workflows. Each part's **Yours.** line says what's yours in it. `pnpm craftz upgrade` brings a new release, and `pnpm craftz fix` writes what can be automated. Where a tool blocks a rule, add a hold in `craftz.config.ts` with its reason, as `pnpm craftz rules holds` says.
 
 Read these before writing code. `pnpm craftz rules practice` says why for each.
 
