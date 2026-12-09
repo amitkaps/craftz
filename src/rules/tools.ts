@@ -26,7 +26,7 @@ import { type Worker, workerIn } from "../worker.ts";
 import { unlike, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
-import { lowered, recorded, healthDrift, lintIgnored, placesIn } from "../health.ts";
+import { lowered, recorded, healthDrift, placesIn } from "../health.ts";
 import { departuresAt, moveDepartures, setDepartures } from "../departures.ts";
 import type { Rule } from "../rules.ts";
 import {
@@ -74,10 +74,8 @@ export function lowerHealth(dir: string): void {
   const departures = departuresAt(dir);
   if (typeof departures === "string") return;
   const record = recorded(departures.codeHealth);
-  const ignore = lintIgnored(dir);
-  if (typeof record === "string" || typeof ignore === "string") return;
-  const places = placesIn(dir, ignore);
-  if (!places) return;
+  const places = placesIn(dir);
+  if (typeof record === "string" || typeof places !== "object") return;
   setDepartures(dir, { codeHealth: lowered(places, record) });
 }
 
@@ -222,9 +220,8 @@ export const TOOLCHAIN_RULES: Rule[] = [
       if (typeof departures === "string") return { drift: [], unchecked: departures };
       const record = recorded(departures.codeHealth);
       if (typeof record === "string") return drifted([record]);
-      const ignore = lintIgnored(dir);
-      if (typeof ignore === "string") return drifted([ignore]);
-      const places = placesIn(dir, ignore);
+      const places = placesIn(dir);
+      if (typeof places === "string") return drifted([places]);
       if (!places) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
       const value = Object.entries(places)
         .map(([name, found]) => `${name} ${found.length}`)

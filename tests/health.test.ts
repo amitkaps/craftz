@@ -48,14 +48,16 @@ test("oxlint finds the places past each target, and a test file may be long", ()
     "src/long.ts": long(301),
     "tests/long.test.ts": long(301),
     "fixtures/wide.ts": params("ignored", 6),
+    "vite.config.ts": 'export default { lint: { ignorePatterns: ["fixtures/**"] } };\n',
   });
-  const places = placesIn(dir, ["fixtures/**"]);
-  expect(places?.["params"]).toEqual([`src/wide.ts:1`]);
-  expect(places?.["fileLoc"]).toEqual([`src/long.ts:301`]);
-  expect(places?.["complexity"]).toEqual([]);
+  const places = placesIn(dir);
+  if (typeof places !== "object") throw new Error(`no places: ${places}`);
+  expect(places["params"]).toEqual([`src/wide.ts:1`]);
+  expect(places["fileLoc"]).toEqual([`src/long.ts:301`]);
+  expect(places["complexity"]).toEqual([]);
   // A folder with no code has nothing past a target.
   const empty = placesIn(repository({}));
-  expect(empty && Object.values(empty).flat()).toEqual([]);
+  expect(typeof empty === "object" && Object.values(empty).flat()).toEqual([]);
 });
 
 test("the files the lint leaves out are read as Vite+ reads the config, however it's written", () => {

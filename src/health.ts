@@ -137,12 +137,14 @@ function place(diagnostic: unknown): [string, string] {
 }
 
 /**
- * The places past each measure's target in `dir`, which oxlint finds where it would lint, with
- * `ignore` added. `undefined` where Vite+ isn't installed.
+ * The places past each measure's target in `dir`, which oxlint finds where `vp lint` would lint.
+ * `undefined` where Vite+ isn't installed, and why where the files it leaves out can't be read.
  */
-export function placesIn(dir: string, ignore: string[] = []): Places | undefined {
+export function placesIn(dir: string): Places | string | undefined {
   const bin = oxlint(dir);
   if (!bin) return undefined;
+  const ignore = lintIgnored(dir);
+  if (typeof ignore === "string") return ignore;
   const config = {
     plugins: [],
     // Oxlint runs its correctness rules unless told not to, and only the measures are read.
