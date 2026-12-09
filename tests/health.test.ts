@@ -21,6 +21,7 @@ import {
   healthDrift,
   lintIgnored,
   placesIn,
+  type Recorded,
 } from "../src/health.ts";
 
 // A function with `count` parameters.
@@ -42,9 +43,9 @@ function repository(files: Record<string, string>): string {
 const long = (lines: number) =>
   Array.from({ length: lines }, (_, i) => `export const v${i} = ${i};`).join("\n");
 
-test("oxlint finds the places past each target, and a test file may be long", () => {
+test("oxlint finds the places over each band, and a test file may be long", () => {
   const dir = repository({
-    "src/wide.ts": params("wide", 5) + params("fits", 4),
+    "src/wide.ts": params("wide", 5) + params("fits", 4) + params("wider", 9),
     "src/long.ts": long(301),
     "tests/long.test.ts": long(301),
     "fixtures/wide.ts": params("ignored", 6),
@@ -52,12 +53,19 @@ test("oxlint finds the places past each target, and a test file may be long", ()
   });
   const places = placesIn(dir);
   if (typeof places !== "object") throw new Error(`no places: ${places}`);
-  expect(places["params"]).toEqual([`src/wide.ts:1`]);
-  expect(places["fileLoc"]).toEqual([`src/long.ts:301`]);
-  expect(places["complexity"]).toEqual([]);
-  // A folder with no code has nothing past a target.
+  // The bands double from the target, and stop at the first with nothing over it.
+  expect(places["params"]).toEqual({
+    4: ["src/wide.ts:1", "src/wide.ts:7"],
+    8: ["src/wide.ts:7"],
+    16: [],
+  });
+  expect(places["fileLoc"]).toEqual({ 300: ["src/long.ts:301"], 600: [] });
+  expect(places["complexity"]).toEqual({ 20: [] });
+  // A folder with no code has nothing over a target.
   const empty = placesIn(repository({}));
-  expect(typeof empty === "object" && Object.values(empty).flat()).toEqual([]);
+  expect(typeof empty === "object" && Object.values(empty)).toEqual(
+    MEASURES.map((it) => ({ [it.target]: [] })),
+  );
 });
 
 test("the files the lint leaves out are read as Vite+ reads the config, however it's written", () => {
@@ -72,41 +80,52 @@ test("the files the lint leaves out are read as Vite+ reads the config, however 
   expect(lintIgnored(broken)).toMatch(/^vite.config.ts can't be loaded: /);
 });
 
-test("a record only goes down, and a count over it names each place", () => {
-  const places = {
-    ...Object.fromEntries(MEASURES.map((it) => [it.name, []])),
-    params: ["a.ts:1", "b.ts:2"],
-  };
-  const at = (params: number) => ({ ...NONE, params: { target: 4, over: params } });
-  expect(healthDrift(places, at(2))).toEqual([]);
-  expect(healthDrift(places, at(1))).toEqual([
-    "has 2 functions with over 4 parameters, over the 1 recorded: a.ts:1, b.ts:2",
+test("each band's count only goes down, and a count over it names each place", () => {
+  const none = Object.fromEntries(MEASURES.map((it) => [it.name, { [it.target]: [] }]));
+  // Two functions over 4 parameters, one of them over 8.
+  const places = { ...none, params: { 4: ["a.ts:1", "b.ts:2"], 8: ["b.ts:2"], 16: [] } };
+  const at = (over: Record<number, number>) => ({ ...NONE, params: { target: 4, over } });
+  expect(healthDrift(places, at({ 4: 2, 8: 1 }))).toEqual([]);
+  // A place that grows into the next band fails, though the count over the target holds.
+  expect(healthDrift(places, at({ 4: 2 }))).toEqual([
+    "has 1 functions with over 8 parameters, over the 0 recorded: b.ts:2",
   ]);
-  expect(healthDrift(places, at(3))).toEqual([
+  expect(healthDrift(places, at({ 4: 3, 8: 1 }))).toEqual([
     "has 2 functions with over 4 parameters, under the 3 recorded: `craftz fix` lowers it",
   ]);
-  expect(lowered(places, at(3))).toEqual(at(2));
-  expect(lowered(places, at(1))).toEqual(at(1));
-  expect(lowered(places, {})).toEqual(at(2));
+  expect(lowered(places, at({ 4: 3, 8: 2, 16: 1 }))).toEqual(at({ 4: 2, 8: 1 }));
+  // The fix never raises a band, so a place grown into one stays failed.
+  expect(lowered(places, at({ 4: 2 }))).toEqual(at({ 4: 2 }));
+  expect(lowered(places, {})).toEqual(at({ 4: 2, 8: 1 }));
   // A count against another target is counted again, up or down.
-  const before = { ...at(1), params: { target: 5, over: 1 } };
+  const before = { ...at({ 4: 1 }), params: { target: 5, over: { 5: 1 } } };
   expect(healthDrift(places, before)).toEqual([
     "records params against a target of 5, not 4: `craftz fix` records it again",
   ]);
-  expect(lowered(places, before)).toEqual(at(2));
-  // What isn't a measure's target and count is named, so a typo doesn't pass unread.
-  expect(recorded(at(2))).toEqual(at(2));
-  expect(recorded({ param: { target: 4, over: 1 } })).toBe("codeHealth.param isn't a measure");
-  expect(recorded({ params: 1 })).toBe("codeHealth.params isn't a target and a count over it");
-  expect(recorded({ params: { target: 4, over: -1 } })).toBe(
-    "codeHealth.params isn't a target and a count over it",
+  expect(lowered(places, before)).toEqual(at({ 4: 2, 8: 1 }));
+  // A record from before the bands keeps its count over the target, and the fix counts the rest.
+  const unbanded = { ...NONE, params: { target: 4, over: 1 } };
+  expect(healthDrift(places, recorded(unbanded) as Recorded)).toEqual([
+    "records params as one count, not one for each doubling of 4: `craftz fix` records them",
+  ]);
+  expect(lowered(places, recorded(unbanded) as Recorded)).toEqual(at({ 4: 1, 8: 1 }));
+  // What isn't a measure's target and counts is named, so a typo doesn't pass unread.
+  expect(recorded(at({ 4: 2, 8: 1 }))).toEqual(at({ 4: 2, 8: 1 }));
+  expect(recorded({ param: { target: 4, over: { 4: 1 } } })).toBe(
+    "codeHealth.param isn't a measure",
+  );
+  const shape = "codeHealth.params isn't a target and a count over each band";
+  expect(recorded({ params: 1 })).toBe(shape);
+  expect(recorded({ params: { target: 4, over: { 4: -1 } } })).toBe(shape);
+  expect(recorded({ params: { target: 4, over: { 6: 1 } } })).toBe(
+    "codeHealth.params counts over 6, which isn't 4 or a doubling of it",
   );
   expect(recorded([])).toBe("codeHealth isn't an object of measures");
 });
 
-// The test runs oxlint five times, three checks and two fixes, each a process that takes every core.
-// That's a second alone, and verify runs it beside every other test and `vp check`, which took it
-// past Vitest's 5 seconds. So its limit is set for what it does.
+// The test runs oxlint about a dozen times, once per band for three checks and two fixes, each a
+// process that takes every core. That's a few seconds alone, and verify runs it beside every other
+// test and `vp check`, which took it past Vitest's 5 seconds. So its limit is set for what it does.
 test(
   "tools-code-health checks a folder, and its fix records the counts",
   { timeout: 15_000 },
@@ -125,16 +144,17 @@ test(
     if (fix?.in === "files") fix.apply(dir, here);
     const read = () => departuresAt(dir) as Departures;
     expect(read().codeHealth).toMatchObject({
-      params: { target: 4, over: 1 },
-      complexity: { target: 20, over: 0 },
+      params: { target: 4, over: { 4: 1 } },
+      complexity: { target: 20, over: { 20: 0 } },
     });
     expect(await size()).toEqual([]);
-    // A second wide function fails the check, and the fix leaves the record where it was.
-    writeFileSync(join(dir, "src/wider.ts"), params("wider", 6));
+    // The wide function growing past 8 parameters fails the check, though nothing new is over 4,
+    // and the fix leaves the record where it was.
+    writeFileSync(join(dir, "src/wide.ts"), params("wide", 9));
     expect(await size()).toEqual([
-      "has 2 functions with over 4 parameters, over the 1 recorded: src/wide.ts:1, src/wider.ts:1",
+      "has 1 functions with over 8 parameters, over the 0 recorded: src/wide.ts:1",
     ]);
     if (fix?.in === "files") fix.apply(dir, here);
-    expect(read().codeHealth).toMatchObject({ params: { target: 4, over: 1 } });
+    expect(read().codeHealth).toMatchObject({ params: { target: 4, over: { 4: 1 } } });
   },
 );

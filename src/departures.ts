@@ -3,7 +3,7 @@
  *
  * `craftz.config.ts` says where a repository departs from craftz's rules. `hold` names each rule a
  * tool keeps it from, with the reason, and `codeHealth` counts the places past each code-health
- * target. A repository that departs from nothing has no file.
+ * target and each doubling of it. A repository that departs from nothing has no file.
  *
  * Both were in `package.json` once. But a change there reads as a dependency or a release to the
  * tools that watch it, like Vitest's `forceRerunTriggers` and a workflow's `paths`. So a change
