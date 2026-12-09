@@ -77,7 +77,7 @@ export default {
     name: "prose",
     domains: ["prose.amitkaps.com"],
     assets: { directory: ".prose" },
-    compatibilityDate: "2026-11-23",
+    compatibilityDate: "2026-12-07",
     workersDev: false,
     previewUrls: false,
   },
@@ -185,7 +185,7 @@ pnpm craftz status --log    # and the latest build's log
 pnpm craftz status --timing # and what the last pull requests took, and why slow ones were slow
 ```
 
-`craftz status` reads what the repository has out in the world, where `check` reads its files and `settings` its setup. It lists the latest run on `main` of each workflow, the open pull requests, and for a package the version npm serves next to the one in `package.json`, and its latest release on GitHub. The summary that opens the release's notes prints after the lines. So does a note on a newer craftz, on a `verify` or a `test:browser` that took longer on CI than [its target](rules.md#ci), and in craftz's own repository on a beta that's graduated. A note never fails. It asks npm, and with no answer in a few seconds, there's no note. For a site, it lists the Worker's latest build, with its outcome, commit and deploy command, whether the domain answers and `workers.dev` doesn't, and whether the site is public or internal, behind Access. Each line is marked `✓` or `✗`, and it exits 1 when any is `✗`. `--timing` adds what the last 30 merged pull requests took, from CI's runs and the pull requests, and why each slow one was slow. It then gives the median of each CI step over recent runs, with the slowest. A run or build still going isn't a failure, and neither is a version waiting to be released.
+`craftz status` reads what the repository has out in the world, where `check` reads its files and `settings` its setup. It lists the latest run on `main` of each workflow, the open pull requests, and for a package the version npm serves next to the one in `package.json`, and its latest release on GitHub. The summary that opens the release's notes prints after the lines. So does a note on a newer craftz, on a `verify` or a `test:browser` that took longer on CI than [its target](rules.md#ci). A note never fails. It asks npm, and with no answer in a few seconds, there's no note. For a site, it lists the Worker's latest build, with its outcome, commit and deploy command, whether the domain answers and `workers.dev` doesn't, and whether the site is public or internal, behind Access. Each line is marked `✓` or `✗`, and it exits 1 when any is `✗`. `--timing` adds what the last 30 merged pull requests took, from CI's runs and the pull requests, and why each slow one was slow. It then gives the median of each CI step over recent runs, with the slowest. A run or build still going isn't a failure, and neither is a version waiting to be released.
 
 Use it after a merge or a release, to see that CI, the deploy and npm went through. `--notes` prints the release's notes in full. `--log` prints the build's log, which is where a failed deploy says why. It needs `gh` logged in, and cf logged in for a site. No repository installs cf, so craftz runs a `cf` on the PATH when it's the reference's version, and otherwise has pnpm fetch that version.
 
@@ -244,7 +244,7 @@ pnpm bump
 pnpm bump --push --take pnpm,node
 ```
 
-The reference pins the versions every repository uses, like Vite+, TypeScript and wrangler, so they move only when craftz's reference does. bump moves it to the newest versions pnpm's one-day wait allows. It lists the workflows' actions that have a later major, like `actions/upload-artifact`. It also lists the tools it moves only when told to that have a newer version, which are pnpm, the Node floor and each beta. Then it runs craftz's fixes from source against them. On its own it's a preview, which pushes nothing. `--push` opens craftz's pull request, and `--take` names the listed tools to move with it, everywhere the reference states them. Run it before a release, so the release carries them, then `pnpm align` takes them to the others. It ends with a `Next` section, one instruction for each thing left, so whoever ran it knows whether to release or to act first. A new major under `Left for review` never blocks a release, and a failure or a change under `By hand` does.
+The reference pins the versions every repository uses, like Vite+, TypeScript and wrangler, so they move only when craftz's reference does. bump moves it to the newest versions pnpm's one-day wait allows. It lists the workflows' actions that have a later major, like `actions/upload-artifact`. It also lists the tools it moves only when told to that have a newer version, which are pnpm and the Node floor. Then it runs craftz's fixes from source against them. On its own it's a preview, which pushes nothing. `--push` opens craftz's pull request, and `--take` names the listed tools to move with it, everywhere the reference states them. Run it before a release, so the release carries them, then `pnpm align` takes them to the others. It ends with a `Next` section, one instruction for each thing left, so whoever ran it knows whether to release or to act first. A new major under `Left for review` never blocks a release, and a failure or a change under `By hand` does.
 
 ## For agents
 

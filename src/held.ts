@@ -2,20 +2,19 @@
  * # Tools held by hand
  *
  * `pnpm bump` lists the shared tools it doesn't move by itself that have a newer version. They're
- * pnpm, the Node floor and each beta that [`tools-beta`](../docs/rules.md#tools-beta) names.
- * It lists them in craftz's pull request and takes one only when `--take` names it.
+ * pnpm and the Node floor. It lists them in craftz's pull request and takes one only when `--take`
+ * names it.
  *
- * Each of these is pinned by hand, because moving one moves every repository at once, and a beta's
- * tags don't say which build goes with which. A person moved them only when they happened to look,
- * and agents kept missing a pnpm or a `cf` build that had been out for a week. Listing them on
+ * Each of these is pinned by hand, because moving one moves every repository at once. A person
+ * moved them only when they happened to look, and agents kept missing a pnpm that had been out for
+ * a week. Listing them on
  * every bump puts them where the bump is read. `@playwright/test` is left out, since it waits for
  * the Claude Code cloud image on purpose, and a line that can never be acted on is noise.
  *
  * A release under a day old is listed too. pnpm's one-day wait applies to what a person takes, and
  * the line says what npm has. A tool that couldn't be compared is named, and never skipped quietly.
  */
-import { type Pkg, isPrerelease, graduated } from "./reference.ts";
-import { betas } from "./rules/tools.ts";
+import type { Pkg } from "./reference.ts";
 
 /** The tools `pnpm outdated` lists that `pnpm bump` never updates, since `heldTools` lists them. */
 export const HELD_BY_HAND = ["node", "pnpm"];
@@ -68,25 +67,18 @@ export const later = (a: string, b: string): boolean => {
 export type Newer = { name: string; ours: string; newest: string };
 export type Compared = Newer | { name: string; unread: string };
 
-/** pnpm, the Node floor and each beta of the reference's `pkg`, each with a newer version or
+/** pnpm and the Node floor of the reference's `pkg`, each with a newer version or
  *  with why it couldn't be compared. One at its newest isn't there. */
 export async function newerTools(pkg: Pkg, latest: Latest = fromRegistries): Promise<Compared[]> {
   const found: Compared[] = [];
-  const check = async (name: string, ours: string | undefined, beta = false): Promise<void> => {
+  const check = async (name: string, ours: string | undefined): Promise<void> => {
     const newest = await latest(name);
     if (ours === undefined) found.push({ name, unread: "the reference has no version" });
     else if (newest === undefined) found.push({ name, unread: "no version was read" });
-    // A release of a beta is listed with the libraries' majors.
-    else if (beta && graduated(ours, newest)) return;
     else if (later(newest, ours)) found.push({ name, ours, newest });
   };
   await check("pnpm", pkg.devEngines?.packageManager?.version);
   await check("node", pkg.devEngines?.runtime?.version?.replace(/^[^\d]*/, ""));
-  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  for (const name of betas()) {
-    const ours = deps[name];
-    if (ours === undefined || isPrerelease(ours)) await check(name, ours, true);
-  }
   return found;
 }
 
@@ -105,22 +97,22 @@ export const heldLine = (it: Compared): string =>
 /** @prose
  * # Taking one
  *
- * `pnpm bump --push --take pnpm,node,cf` takes the named tools at the version the run read, and
+ * `pnpm bump --push --take pnpm,node` takes the named tools at the version the run read, and
  * writes each everywhere the reference states it. pnpm is `packageManager` and its `devEngines`
- * entry, and Node is the `devEngines` runtime and `engines.node`. A beta is its dependency. The
- * cloud setup script's own versions move too, since a test holds them to the reference's.
+ * entry, and Node is the `devEngines` runtime and `engines.node`. The cloud setup script's own
+ * versions move too, since a test holds them to the reference's.
  *
- * Moving one by hand took five edits in four files, and the Workers' date moved only when someone
- * happened to run `fix` from source. A name with no newer version stops the run, since a take that
+ * Moving one by hand took five edits in four files. A name with no newer version stops the run, since a take that
  * did nothing would read as done.
  */
 /** The tools named in `names`, from those `newerTools` found newer. A name with no newer version,
  *  or one bump doesn't take by name, throws. */
 export function chosen(found: Compared[], names: string[]): Newer[] {
-  const known = [...HELD_BY_HAND, ...betas()];
   return names.map((name) => {
-    if (!known.includes(name)) {
-      throw new Error(`${name} isn't a tool bump takes by name. It takes ${known.join(", ")}.`);
+    if (!HELD_BY_HAND.includes(name)) {
+      throw new Error(
+        `${name} isn't a tool bump takes by name. It takes ${HELD_BY_HAND.join(", ")}.`,
+      );
     }
     const newer = found.find((it): it is Newer => it.name === name && !("unread" in it));
     if (!newer) throw new Error(`${name} has no newer version to take.`);
@@ -138,15 +130,12 @@ export function taking(pkg: Pkg, taken: Newer[]): Pkg {
         ...next.devEngines,
         packageManager: { ...next.devEngines?.packageManager, version: newest },
       };
-    } else if (name === "node") {
+    } else {
       next.engines = { ...next.engines, node: `>=${newest}` };
       next.devEngines = {
         ...next.devEngines,
         runtime: { ...next.devEngines?.runtime, version: `>=${newest}` },
       };
-    } else {
-      const deps = next.dependencies?.[name] === undefined ? "devDependencies" : "dependencies";
-      next[deps] = { ...next[deps], [name]: newest };
     }
   }
   return next;
@@ -157,7 +146,7 @@ export function taking(pkg: Pkg, taken: Newer[]): Pkg {
 export function setupTaking(text: string, taken: Compared[]): string {
   const lines = text.split("\n");
   for (const it of taken) {
-    if ("unread" in it || (it.name !== "node" && it.name !== "pnpm")) continue;
+    if ("unread" in it) continue;
     const name = `${it.name.toUpperCase()}_VERSION`;
     const at = lines.findIndex((line) => line.startsWith(`${name}="`));
     if (at < 0) throw new Error(`the cloud setup script has no ${name} line.`);

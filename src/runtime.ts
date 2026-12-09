@@ -10,9 +10,10 @@
  *
  * craftz doesn't install cf, since workerd is most of an install and only its version is read
  * here. So npm is asked which workerd the pinned cf brings, and the answer is kept in
- * [workerd.json](workerd.json) with the cf it's for. `pnpm bump --take cf` writes it with the cf
- * it takes. A cf moved any other way is caught by the first run from source, which asks again and
- * rewrites the file, which goes in the same change. Until then, nothing reads npm, so `verify` and the tests run offline.
+ * [workerd.json](workerd.json) with the cf it's for. `pnpm bump` writes it when it moves cf. A cf
+ * moved any other way is caught by the first run from source, which asks again and rewrites the
+ * file, which goes in the same change. Until then, nothing reads npm, so `verify` and the tests run
+ * offline.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

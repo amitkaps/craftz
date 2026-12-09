@@ -143,7 +143,7 @@ The shared tools are at the reference's exact versions, so a craftz release is w
 - [`tools-markz`]{#tools-markz}: `@amitkaps/markz` is an exact version, at least the reference's, where a repository has it.
 - [`tools-craftz`]{#tools-craftz}: `@amitkaps/craftz` is at craftz's own version, exactly, so a repository is checked against the rules it names.
 - [`tools-cf`]{#tools-cf}: `cf`, Cloudflare's new command line, is the reference's, where a repository has it. craftz runs it to write the Workers' settings, and an app's `craftz deploy` runs it, which replaces wrangler.
-- [`tools-beta`]{#tools-beta}: keep a pre-release pinned to an exact build, since an update must not move it. Only `cf` may be on one, and a library a repository [ignores](#tools-ignored).
+- [`tools-beta`]{#tools-beta}: keep a pre-release pinned to an exact build, since an update must not move it. Only a library a repository [ignores](#tools-ignored) may be on one.
 - [`tools-wrangler`]{#tools-wrangler}: `wrangler` is the reference's, while a repository is still on it.
 - [`tools-publint`]{#tools-publint}: `publint` is the reference's, where a package has it.
 - [`tools-playwright`]{#tools-playwright}: `@playwright/test` is the reference's, where a repository has it. It's the version whose Chromium the Claude Code cloud image ships, so a session screenshots with no download.
@@ -252,7 +252,7 @@ export default {
   worker: {
     name: "prose",
     domains: ["prose.amitkaps.com"],
-    compatibilityDate: "2026-11-23",
+    compatibilityDate: "2026-12-07",
     workersDev: false,
     previewUrls: false,
   },

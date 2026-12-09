@@ -2,7 +2,7 @@
  * # Notes
  *
  * What `craftz status` says after its lines, when something is worth knowing: a newer craftz
- * than the one a repository installs, a beta that's graduated, and a `verify` over its target. A
+ * than the one a repository installs, and a `verify` or `test:browser` over its target. A
  * note never fails `status`.
  *
  * Both read npm, which took 0.5 to 3 seconds, while the rules take a quarter of one. `check` once
@@ -10,8 +10,7 @@
  * repository to a new craftz anyway. `status` already reads npm, and is run on purpose. When npm
  * can't be reached in a few seconds, there's no note.
  */
-import { CRAFTZ, type Pkg, VERSIONS, graduated, isCraftz, isPrerelease } from "./reference.ts";
-import { betas } from "./rules.ts";
+import { CRAFTZ, type Pkg } from "./reference.ts";
 import type { Verified } from "./status.ts";
 
 /** npm's latest version of a package, or `undefined` when npm doesn't answer. */
@@ -50,12 +49,6 @@ function later(a: string, b: string): boolean {
  *
  * A repository on an exact craftz hears of a later one, with the command that moves it. One on a
  * tarball or a link, like craftz's own test, has nothing to compare.
- *
- * # A graduated beta
- *
- * A beta that `tools-beta` names has graduated once npm's latest is a release at its major or
- * later. The beta is the reference's, and only craftz's own repository hears of it, since its
- * reference moves the betas, and every other repository follows.
  *
  * # A slow verify
  *
@@ -96,19 +89,6 @@ export async function notes(
     if (newest && later(newest, own)) {
       found.push(`craftz ${newest} is out, and this is on ${own}: run pnpm craftz upgrade`);
     }
-  }
-  if (isCraftz(pkg)) {
-    const pending = betas().flatMap((name) => {
-      const beta = VERSIONS[name];
-      return beta && isPrerelease(beta) ? [{ name, beta }] : [];
-    });
-    const newest = await Promise.all(pending.map(({ name }) => latest(name)));
-    pending.forEach(({ name, beta }, i) => {
-      const out = newest[i];
-      if (out && graduated(beta, out)) {
-        found.push(`${name} ${out} is a release of the beta ${beta}, so it can leave tools-beta`);
-      }
-    });
   }
   return found;
 }

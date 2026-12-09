@@ -209,8 +209,8 @@ export function cloudflareLogin(): string | undefined {
  * # Which cf runs
  *
  * No repository installs cf, craftz included, so any cf on the PATH is used, however it got there,
- * as `gh` is. It has to be the reference's version, since cf is a beta and its output can change
- * between builds. When it isn't, pnpm fetches that version once and keeps it in its cache.
+ * as `gh` is. It has to be the reference's version, since its output can change between
+ * versions. When it isn't, pnpm fetches that version once and keeps it in its cache.
  */
 let command: [string, ...string[]] | undefined;
 

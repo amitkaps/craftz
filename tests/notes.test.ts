@@ -2,12 +2,11 @@
  * # The notes' test
  *
  * A note comes from what npm says, so npm is stood in for here. A newer craftz is noted with the
- * command that moves it, and a graduated beta only in craftz's own repository. When npm doesn't
- * answer, there's no note. A `verify` is noted only over its target.
+ * command that moves it. When npm doesn't answer, there's no note. A `verify` is noted only over its target.
  */
 import { expect, test } from "vite-plus/test";
 import { type Latest, notes } from "../src/notes.ts";
-import { CRAFTZ, VERSIONS } from "../src/reference.ts";
+import { CRAFTZ } from "../src/reference.ts";
 
 const npm =
   (versions: Record<string, string>): Latest =>
@@ -48,13 +47,4 @@ test("a browser over its target is noted", async () => {
   ]);
   expect(await notes({}, npm({}), undefined, 120)).toEqual([]);
   expect(await notes({}, npm({}), undefined, undefined)).toEqual([]);
-});
-
-test("the reference's graduated beta is noted only in craftz", async () => {
-  const graduated = npm({ cf: "1.0.0" });
-  expect(await notes({ name: CRAFTZ }, graduated)).toEqual([
-    `cf 1.0.0 is a release of the beta ${VERSIONS["cf"]}, so it can leave tools-beta`,
-  ]);
-  expect(await notes({ name: "example" }, graduated)).toEqual([]);
-  expect(await notes({ name: CRAFTZ }, npm({ cf: VERSIONS["cf"] ?? "" }))).toEqual([]);
 });
