@@ -223,8 +223,14 @@ export const TOOLCHAIN_RULES: Rule[] = [
       const places = placesIn(dir);
       if (typeof places === "string") return drifted([places]);
       if (!places) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
+      // Each measure's counts, a band at a time, like `functionLoc 15/2/0`.
       const value = Object.entries(places)
-        .map(([name, found]) => `${name} ${found.length}`)
+        .map(
+          ([name, bands]) =>
+            `${name} ${Object.values(bands)
+              .map((it) => it.length)
+              .join("/")}`,
+        )
         .join(", ");
       return { value, drift: healthDrift(places, record) };
     },

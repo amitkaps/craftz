@@ -8,6 +8,7 @@ The first groups follow the principles in [the rules' Practice](rules.md#practic
 
 The rule is [Write the spec first](rules.md#write-the-spec-first). A rule is worded in [the rules](rules.md) before its check is written, and `rules.test.ts` fails a rule without a check, and a check without a rule.
 
+- **A check taken from a repository kept its count and lost its ceiling.** A private application held each size measure two ways, a count past the target and a ceiling at the worst. `tools-code-health` took only the count, so in every repository a place past the target could grow unseen. Its bands now hold both. Before a check moves into craftz, its rule lists all that the old one held, and says why any part is left out.
 - **"Once the repositories move" is a rule that hasn't been written.** Nothing checked it, so `new` still wrote the old deploy. A sentence about the end state is a rule waiting for its id. A move that renames something ships a rule that finds the old name, and the rule goes once the move is done. The move from `e2e` to `browser` did it twice. The first release note said `craftz fix` renames the script, which it can't, and a repository with the old script saw no rule at all, because `github-browser` applies only to the new name. `github-browser-renamed` now names the leftover script and workflow.
 
 ## Measure before changing
