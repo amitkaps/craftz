@@ -152,10 +152,10 @@ The shared tools are at the reference's exact versions, so a craftz release is w
 
 ### pnpm's settings
 
-- [`tools-workspace`]{#tools-workspace}: `pnpm-workspace.yaml` is [the reference's](../reference/pnpm-workspace.yaml), word for word, apart from `ignoreDependencies`. It keeps pnpm's one-day cooldown, which `@amitkaps/*` skips, and lets esbuild and workerd build. Its comments say why. The fix writes it whole.
-- [`tools-ignored`]{#tools-ignored}: when a library's latest release breaks your build, pin it back to the last release that works, as an exact version. Then name it under `updateConfig.ignoreDependencies` in `pnpm-workspace.yaml`, so `update`, `outdated` and `align` leave it. The comment above it says why, and when to look again.
+- [`tools-workspace`]{#tools-workspace}: `pnpm-workspace.yaml` is [the reference's](../reference/pnpm-workspace.yaml), word for word, apart from `ignoreDeps`. It keeps pnpm's one-day cooldown, which `@amitkaps/*` skips, and lets esbuild and workerd build. Its comments say why. The fix writes it whole.
+- [`tools-ignored`]{#tools-ignored}: when a library's latest release breaks your build, pin it back to the last release that works, as an exact version. Then name it under `update.ignoreDeps` in `pnpm-workspace.yaml`, so `update`, `outdated` and `align` leave it. The comment above it says why, and when to look again.
 
-**Yours.** The `ignoreDependencies` block in `pnpm-workspace.yaml`. A shared tool is held, never ignored, since `craftz upgrade` moves it and not `pnpm update`.
+**Yours.** The `ignoreDeps` block in `pnpm-workspace.yaml`. A shared tool is held, never ignored, since `craftz upgrade` moves it and not `pnpm update`.
 
 **Ruled out.** A shorter cooldown, or none for the shared tools, since any number of hours is as arbitrary as pnpm's.
 

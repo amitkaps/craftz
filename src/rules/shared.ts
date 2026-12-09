@@ -94,9 +94,11 @@ export function owned(file: string, axes: Axes, std: string): string {
  * # A dependency pnpm leaves alone
  *
  * A repository's library can ship a release its tooling can't use, and `pnpm update` takes it
- * all the same. So the repository names it under `updateConfig.ignoreDependencies` in
- * `pnpm-workspace.yaml`, with the reason in the comment above it. pnpm reads that list for
- * `update` and `outdated` alike.
+ * all the same. So the repository names it under `update.ignoreDeps` in `pnpm-workspace.yaml`,
+ * with the reason in the comment above it. pnpm reads that list for `update` and `outdated` alike.
+ *
+ * pnpm 12.28 renamed the block from `updateConfig.ignoreDependencies`, and pnpm 13 won't read the
+ * old name. So a block under it differs from the reference, and the fix renames it in place.
  *
  * That block is the one part of the file that is the repository's own, and it comes last. So the
  * comparison with the reference leaves it out, and a fix that writes the file whole puts it back
@@ -110,8 +112,17 @@ export type Held = { name: string; reason: string };
 
 // Where the repository's own block starts, and the file before it.
 const split = (text: string): [before: string, block: string] => {
-  const start = /^updateConfig:[ \t]*$/m.exec(text)?.index ?? text.length;
+  const start = /^(update|updateConfig):[ \t]*$/m.exec(text)?.index ?? text.length;
   return [text.slice(0, start), text.slice(start)];
+};
+
+const LIST = "  ignoreDeps:";
+const OLD = ["updateConfig:", "  ignoreDependencies:"];
+
+// The block with pnpm's names before 12.28 renamed to the ones it reads now.
+const renamed = (block: string): string => {
+  const [head = "", list = "", ...rest] = block.split("\n");
+  return head.trim() === OLD[0] && list === OLD[1] ? ["update:", LIST, ...rest].join("\n") : block;
 };
 
 export function heldIn(text: string): { held: Held[]; odd: string[] } {
@@ -123,8 +134,8 @@ export function heldIn(text: string): { held: Held[]; odd: string[] } {
     .split("\n")
     .slice(1)
     .filter((line) => line.trim() !== "");
-  if (body[0] !== "  ignoreDependencies:") {
-    return { held, odd: [body[0]?.trim() || "updateConfig has nothing under it"] };
+  if (body[0] !== LIST && body[0] !== OLD[1]) {
+    return { held, odd: [body[0]?.trim() || "update has nothing under it"] };
   }
   let reason: string[] = [];
   for (const line of body.slice(1)) {
@@ -142,11 +153,11 @@ export function heldIn(text: string): { held: Held[]; odd: string[] } {
 
 // The reference's file with the block the repository's file has, as it was written.
 const withHolds = (want: string, have: string): string => {
-  const block = split(have)[1];
+  const block = renamed(split(have)[1]);
   return block ? `${want.trimEnd()}\n\n${block.trimEnd()}\n` : want;
 };
 
-// The browser workflow's `on:` block is the repository's, as `ignoreDependencies` is in pnpm's
+// The browser workflow's `on:` block is the repository's, as `ignoreDeps` is in pnpm's
 // file. It's the lines from `on:` to the next top-level line.
 const TRIGGER = /^on:[ \t]*\n(?:(?:[ \t]+.*)?\n)*/m;
 
@@ -164,7 +175,10 @@ const sameWorkflow = (have: string, want: string): boolean =>
 
 export function same(file: string, have: string, want: string): boolean {
   if (file === BROWSER) return sameWorkflow(have, want);
-  if (file === WORKSPACE) return split(have)[0].trimEnd() === split(want)[0].trimEnd();
+  if (file === WORKSPACE) {
+    const [before, block] = split(have);
+    return before.trimEnd() === split(want)[0].trimEnd() && renamed(block) === block;
+  }
   if (!file.endsWith(".json")) return have === want;
   try {
     return JSON.stringify(JSON.parse(have)) === JSON.stringify(JSON.parse(want));

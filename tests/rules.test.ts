@@ -146,7 +146,7 @@ test("only an ignored library is on a pre-release, at an exact build", () => {
     rule?.check({
       deps: { gofish: version },
       files: {
-        "pnpm-workspace.yaml": `updateConfig:\n  ignoreDependencies:\n${reason}    - gofish\n`,
+        "pnpm-workspace.yaml": `update:\n  ignoreDeps:\n${reason}    - gofish\n`,
       },
     } as unknown as Repo)?.drift;
   const reason = "    # The nightly draws the mosaic.\n";
@@ -1182,15 +1182,15 @@ test("a tsconfig writes out the reference's options and its own include, and the
   expect(drift()).toEqual([]);
 });
 
-test("a dependency pnpm leaves alone is the repository's own, and the fix keeps it", () => {
+// A repository's pnpm settings with one dependency pnpm leaves alone, and what checks it.
+const ignoring = () => {
   const workspace = readFileSync(join(here, "pnpm-workspace.yaml"), "utf8");
   const held = `${workspace}
-updateConfig:
-  ignoreDependencies:
+update:
+  ignoreDeps:
     # Plot 0.6.18 ships no types beside its default export. Look again when exports is fixed.
     - "@observablehq/plot"
 `;
-  const dir = tmp("craftz-ignored-");
   const pkg = {
     name: "x",
     devDependencies: { "vite-plus": "1.0.0", "@observablehq/plot": "0.6.17" },
@@ -1198,6 +1198,12 @@ updateConfig:
   const repoOf = (text: string, deps: Record<string, string> = pkg.devDependencies) =>
     ({ pkg, files: { "pnpm-workspace.yaml": text }, deps, vitePlus: "1.0.0" }) as unknown as Repo;
   const rule = (id: string) => RULES.find((r) => r.id === id)!;
+  return { workspace, held, pkg, repoOf, rule };
+};
+
+test("a dependency pnpm leaves alone is the repository's own, and the fix keeps it", () => {
+  const { workspace, held, pkg, repoOf, rule } = ignoring();
+  const dir = tmp("craftz-ignored-");
 
   // The block isn't drift from the reference, and the rule for it finds nothing.
   expect(rule("tools-workspace").check(repoOf(held))?.drift).toEqual([]);
@@ -1221,8 +1227,8 @@ updateConfig:
   expect(rule("tools-ignored").check(repoOf(workspace))).toBeUndefined();
   // A line outside the shape is reported and never guessed at.
   expect(drift(held.replace('- "@observablehq', '* "@observablehq'))).toEqual([
-    'pnpm-workspace.yaml has "* "@observablehq/plot"", which isn\'t in an ignoreDependencies list',
-    'pnpm-workspace.yaml has "a reason with no dependency under it", which isn\'t in an ignoreDependencies list',
+    'pnpm-workspace.yaml has "* "@observablehq/plot"", which isn\'t in an ignoreDeps list',
+    'pnpm-workspace.yaml has "a reason with no dependency under it", which isn\'t in an ignoreDeps list',
   ]);
 
   // The fix writes the reference's file and puts the block back.
@@ -1235,6 +1241,21 @@ updateConfig:
   expect(after).toContain("# Plot 0.6.18 ships no types");
   expect(after).toContain("@observablehq/plot");
   expect(rule("tools-workspace").check(repoOf(after))?.drift).toEqual([]);
+});
+
+test("pnpm's names before 12.28 are drift, and the fix renames them with each reason kept", () => {
+  const { held, pkg, repoOf, rule } = ignoring();
+  const dir = tmp("craftz-ignored-");
+  writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
+  const fix = rule("tools-workspace").fix;
+  const old = held.replace("update:\n  ignoreDeps:", "updateConfig:\n  ignoreDependencies:");
+  expect(rule("tools-workspace").check(repoOf(old))?.drift).toEqual([
+    "pnpm-workspace.yaml differs from craftz's",
+  ]);
+  expect(rule("tools-ignored").check(repoOf(old))?.drift).toEqual([]);
+  writeFileSync(join(dir, "pnpm-workspace.yaml"), old);
+  if (fix?.in === "files") fix.apply(dir, here);
+  expect(readFileSync(join(dir, "pnpm-workspace.yaml"), "utf8")).toBe(held);
 });
 
 test("a packed candidate's tarball is not drift in tools-craftz, and anything else still is", () => {
