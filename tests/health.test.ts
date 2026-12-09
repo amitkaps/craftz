@@ -13,7 +13,15 @@ import { type Departures, departuresAt } from "../src/departures.ts";
 import { here } from "../src/reference.ts";
 import { RULES } from "../src/rules.ts";
 import { checkFolder } from "../src/survey.ts";
-import { MEASURES, NONE, lowered, recorded, healthDrift, placesIn } from "../src/health.ts";
+import {
+  MEASURES,
+  NONE,
+  lowered,
+  recorded,
+  healthDrift,
+  lintIgnored,
+  placesIn,
+} from "../src/health.ts";
 
 // A function with `count` parameters.
 const params = (name: string, count: number) =>
@@ -48,6 +56,18 @@ test("oxlint finds the places past each target, and a test file may be long", ()
   // A folder with no code has nothing past a target.
   const empty = placesIn(repository({}));
   expect(empty && Object.values(empty).flat()).toEqual([]);
+});
+
+test("the files the lint leaves out are read as Vite+ reads the config, however it's written", () => {
+  const written = repository({
+    "vite.config.ts":
+      'const left = ["fixtures/**"];\nexport default { lint: { ignorePatterns: [...left, "public/**"] } };\n',
+  });
+  expect(lintIgnored(written)).toEqual(["fixtures/**", "public/**"]);
+  expect(lintIgnored(repository({}))).toEqual([]);
+  // A config that can't load fails, rather than measure what its lint leaves out.
+  const broken = repository({ "vite.config.ts": 'import "./missing.ts";\nexport default {};\n' });
+  expect(lintIgnored(broken)).toMatch(/^vite.config.ts can't be loaded: /);
 });
 
 test("a record only goes down, and a count over it names each place", () => {

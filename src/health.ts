@@ -92,6 +92,28 @@ function oxlint(dir: string): string | undefined {
   return join(dirname(from.resolve("oxlint/package.json")), "bin", "oxlint");
 }
 
+/**
+ * The files `dir`'s lint leaves out, as Vite+ reads its config, or why they can't be read. The
+ * config is loaded by Vite's own loader, in a process of its own since a check doesn't wait. So a
+ * list written as a variable or imported counts, as it does for `vp lint`, and a repository
+ * measures only its own code. Measuring without the list would reach a file left out on purpose,
+ * like a vendored app, so a config that can't be loaded fails.
+ */
+export function lintIgnored(dir: string): string[] | string {
+  const load = `import { loadConfigFromFile } from "vite-plus";
+const loaded = await loadConfigFromFile({ command: "build", mode: "production" }, undefined, process.cwd(), "silent");
+console.log(JSON.stringify(loaded?.config?.lint?.ignorePatterns ?? []));`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", load], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  if (run.status !== 0) return `vite.config.ts can't be loaded: ${run.stderr.trim()}`;
+  const patterns: unknown = JSON.parse(run.stdout);
+  return Array.isArray(patterns) && patterns.every((it) => typeof it === "string")
+    ? patterns
+    : "lint.ignorePatterns isn't a list of patterns";
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 

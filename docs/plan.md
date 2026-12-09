@@ -7,7 +7,6 @@ This is a package's plan, of what craftz itself does next. Each repository moves
 ## Next, in order
 
 - [ ] **Move to Vite+ 1.10.0 after 0.35.0**, in the next `pnpm bump`. Its Oxlint, Oxfmt and tsrs can flag code that passes now, so `align --candidate` shows what each repository fixes first.
-  - [ ] Read `lint.ignorePatterns` through its `loadUserConfig`, so [`tools-code-health`](rules.md#tools-code-health) leaves out what `vp lint` does, however a repository writes the list.
   - [ ] Drop `--no-cache` from the `new` test's `verify`, since a nested `vp run` starts now ([vite-plus#3740](https://github.com/voidzero-dev/vite-plus/pull/3740)).
 - [ ] **Drop wrangler from the reference** once no repository deploys with it. Two still have a `wrangler.toml`, and each moves in its own pull request. Then `craftz deploy` runs only cf, `cf workers types` replaces `wrangler types`, and [worker.ts](../src/worker.ts) stops reading `wrangler.toml` with regexes.
 - [ ] **Add `no-unsafe-type-assertion` to [`tools-lint`](rules.md#tools-lint).** A private application holds it, and it flags 175 places in craftz, 55 in markz and 15 in prose. Each is a cast of data read from JSON, a file or GitHub, which a parse where it comes in replaces. `api` and `readJson` return `unknown` now, so each cast is at its call.

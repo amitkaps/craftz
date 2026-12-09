@@ -26,7 +26,7 @@ import { type Worker, workerIn } from "../worker.ts";
 import { unlike, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
-import { lowered, recorded, healthDrift, placesIn } from "../health.ts";
+import { lowered, recorded, healthDrift, lintIgnored, placesIn } from "../health.ts";
 import { departuresAt, moveDepartures, setDepartures } from "../departures.ts";
 import type { Rule } from "../rules.ts";
 import {
@@ -68,20 +68,16 @@ export function tsconfigIn(text: string): Tsconfig | undefined {
   return parsed && typeof parsed === "object" ? (parsed as Tsconfig) : undefined;
 }
 
-// The files a config's lint leaves out, where it writes them as a list.
-const ignored = (vite: string): string[] => {
-  const patterns = valueAt(vite, ["lint", "ignorePatterns"]);
-  return Array.isArray(patterns) ? patterns.filter((it) => typeof it === "string") : [];
-};
-
 /** Lowers the code-health record in `dir` to each count found, and never raises it. `pr` runs it
  *  before `verify`, so a change that makes the code healthier records it. */
 export function lowerHealth(dir: string): void {
   const departures = departuresAt(dir);
   if (typeof departures === "string") return;
   const record = recorded(departures.codeHealth);
-  const places = placesIn(dir, ignored(read(join(dir, "vite.config.ts"))));
-  if (typeof record === "string" || !places) return;
+  const ignore = lintIgnored(dir);
+  if (typeof record === "string" || typeof ignore === "string") return;
+  const places = placesIn(dir, ignore);
+  if (!places) return;
   setDepartures(dir, { codeHealth: lowered(places, record) });
 }
 
@@ -220,13 +216,15 @@ export const TOOLCHAIN_RULES: Rule[] = [
   },
   {
     id: "tools-code-health",
-    check: ({ dir, departures, files, vitePlus: own }) => {
+    check: ({ dir, departures, vitePlus: own }) => {
       // Oxlint runs in the folder, so a repository read some other way isn't measured.
       if (!own || !dir) return undefined;
       if (typeof departures === "string") return { drift: [], unchecked: departures };
       const record = recorded(departures.codeHealth);
       if (typeof record === "string") return drifted([record]);
-      const places = placesIn(dir, ignored(files["vite.config.ts"] ?? ""));
+      const ignore = lintIgnored(dir);
+      if (typeof ignore === "string") return drifted([ignore]);
+      const places = placesIn(dir, ignore);
       if (!places) return { drift: [], unchecked: "Vite+ isn't installed, so oxlint can't run" };
       const value = Object.entries(places)
         .map(([name, found]) => `${name} ${found.length}`)
