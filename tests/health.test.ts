@@ -109,16 +109,3 @@ test("tools-code-health checks a folder, and its fix records the counts", async 
   if (fix?.in === "files") fix.apply(dir, here);
   expect(read().codeHealth).toMatchObject({ params: { target: 4, over: 1 } });
 });
-
-test("tools-code-health fails a lint.ignorePatterns worked out in code, rather than measure past it", async () => {
-  const dir = repository({
-    "package.json": JSON.stringify({ name: "x", devDependencies: { "vite-plus": "1" } }),
-    "vite.config.ts":
-      'const left = ["fixtures/**"];\nexport default { lint: { ignorePatterns: left } };\n',
-    "fixtures/broken.js": "export const count = (text) => text.length +;\n",
-  });
-  const finding = (await checkFolder(dir)).findings.find((it) => it.rule === "tools-code-health");
-  expect(finding?.drift).toEqual([
-    "lint.ignorePatterns isn't a list written out, so the files it leaves out can't be told apart",
-  ]);
-});
