@@ -67,5 +67,9 @@ test("a value is set through a literal in its way, and never through what the co
     "export default { codeHealth: { params: { target: 4, over: 1 } }, built: { over: count } };\n";
   const banded = withValues(record, { codeHealth: { params: { over: { 4: 1, 8: 1 } } } });
   expect(valueAt(banded, ["codeHealth", "params"])).toEqual({ target: 4, over: { 4: 1, 8: 1 } });
+  // A number as a key is found by its string, so setting it again changes it in place.
+  const again = withValues(banded, { codeHealth: { params: { over: { 4: 0, 8: 1 } } } });
+  expect(valueAt(again, ["codeHealth", "params"])).toEqual({ target: 4, over: { 4: 0, 8: 1 } });
+  expect(again.match(/4: /g)).toHaveLength(1);
   expect(withValues(record, { built: { over: { 4: 1 } } })).toBe(record);
 });

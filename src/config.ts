@@ -48,7 +48,10 @@ export function exported(text: string): Node | undefined {
 
 export const keyOf = (property: Node): unknown => {
   const key = property["key"] as Node;
-  return property["computed"] ? undefined : (key["name"] ?? key["value"]);
+  if (property["computed"]) return undefined;
+  const name: unknown = key["name"] ?? key["value"];
+  // A number as a key is its string, as JavaScript reads `{ 20: 1 }`, so a path finds it.
+  return typeof name === "number" ? String(name) : name;
 };
 
 /** The properties an object node holds, by name. A spread or a computed key is passed over. */
