@@ -27,7 +27,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, inject, test } from "vite-plus/test";
-import { type Start, write } from "../src/new.ts";
+import { parsed } from "../src/args.ts";
+import { type Start, asked, stillToDo, write } from "../src/new.ts";
 import { here, root } from "../src/reference.ts";
 import { checkFolder } from "../src/survey.ts";
 import { usePacked } from "./packed.ts";
@@ -100,4 +101,54 @@ for (const [what, start] of verified) {
 test("the reference's gitignore is craftz's own", () => {
   const read = (file: string): string => readFileSync(file, "utf8");
   expect(read(join(here, "gitignore"))).toBe(read(join(root, ".gitignore")));
+});
+
+test("new takes one name in lower case, a description, and a static site at most", () => {
+  const args = (...argv: string[]) => asked(parsed("new", argv));
+  expect(args("notes", "--description", "Notes.", "--site", "static", "--push")).toEqual({
+    name: "notes",
+    description: "Notes.",
+    push: true,
+    start: { package: false, site: true, private: false, internal: false },
+  });
+  const usage = expect.stringMatching(/^Usage: craftz new /) as unknown;
+  for (const argv of [
+    ["notes"],
+    ["Notes", "--description", "Notes."],
+    ["notes", "more", "--description", "Notes."],
+  ]) {
+    expect(args(...argv)).toEqual(usage);
+  }
+  expect(args("notes", "--description", "Notes.", "--site", "app")).toMatch(/starts from base/);
+  expect(args("notes", "--description", "Notes.", "--site", "worker")).toMatch(
+    /--site takes static, not worker\.$/,
+  );
+  expect(args("notes", "--description", "Notes.", "--internal")).toMatch(
+    /--internal is for a site/,
+  );
+});
+
+test("what's left by hand follows from what new started, and whether it pushed", () => {
+  const start = (it: Partial<Start>): Start => ({
+    package: false,
+    site: false,
+    private: false,
+    internal: false,
+    ...it,
+  });
+  expect(stillToDo("notes", start({}), true)).toEqual([]);
+  expect(stillToDo("notes", start({}), false)).toEqual([
+    "Create amitkaps/notes on GitHub, push main, then run craftz settings in it.",
+  ]);
+  const said = (it: Partial<Start>) =>
+    stillToDo("notes", start(it), true).map((line) => line.slice(0, 20));
+  expect(said({ site: true, internal: true })).toEqual([
+    'Connect the Worker "',
+    "Add an Access applic",
+  ]);
+  expect(said({ package: true, private: true })).toEqual([
+    "It's private, so cra",
+    "Its release workflow",
+    "Publish the first ve",
+  ]);
 });
