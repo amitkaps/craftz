@@ -42,6 +42,7 @@ import {
   branchFrom,
   branchOf,
   catchUp,
+  labelProblem,
   labelsIn,
   leftBy,
   nextOf,
@@ -100,6 +101,15 @@ test("the rules' table of labels is the notes' headings and the labels' meanings
   expect(table?.slice(1)).toEqual(
     LABELS.map(({ name, description }) => [`\`${name}\``, heading(name), description]),
   );
+});
+
+test("a package's pull request takes one of its notes' labels, and any other takes none", () => {
+  const known = ["added", "fixed"];
+  expect(labelProblem(known, "fixed")).toBeUndefined();
+  expect(labelProblem([], undefined)).toBeUndefined();
+  expect(labelProblem(known, undefined)).toBe("Label this pull request with one of added, fixed.");
+  expect(labelProblem(known, "docs")).toBe("docs isn't one of added, fixed.");
+  expect(labelProblem([], "fixed")).toBe("Only a package takes a label.");
 });
 
 test("a branch is named after the title, at most 48 characters", () => {

@@ -233,9 +233,8 @@ export function keptBody(branch: string, dir = "."): string {
   }
 }
 
-/** Opens the pull request for what's in the working tree, and waits for it with `--wait`. */
-export async function pr(given: Parsed): Promise<void> {
-  // The title is the argument or `--title`, never both, and it has to name a branch.
+/** The title given once, as the argument or `--title`, with words to name a branch from. */
+function titleOf(given: Parsed): string {
   const title = given.text("title") ?? given.words[0];
   const spare = given.text("title") === undefined ? given.words.length > 1 : given.words.length > 0;
   if (!title || spare) {
@@ -249,31 +248,85 @@ export async function pr(given: Parsed): Promise<void> {
   if (!branchOf(title)) {
     fail(`"${title}" has no letters or digits to name its branch from. Give it a title in words.`);
   }
+  return title;
+}
 
+/** What's wrong with `label`, given the labels the notes group by, or nothing. A package's pull
+ *  request takes one of them, and any other takes none. */
+export function labelProblem(known: string[], label: string | undefined): string | undefined {
+  if (known.length && !label) return `Label this pull request with one of ${known.join(", ")}.`;
+  if (label && !known.includes(label)) {
+    return known.length
+      ? `${label} isn't one of ${known.join(", ")}.`
+      : "Only a package takes a label.";
+  }
+  return undefined;
+}
+
+/** The label given, checked against `.github/notes.yml`, with its meaning printed. */
+function labelOf(given: Parsed): string | undefined {
   const NOTES = ".github/notes.yml";
   const known = existsSync(NOTES) ? labelsIn(readFileSync(NOTES, "utf8")) : [];
   const label = given.text("label");
-  if (known.length && !label) fail(`Label this pull request with one of ${known.join(", ")}.`);
-  if (label && !known.includes(label)) {
-    fail(
-      known.length ? `${label} isn't one of ${known.join(", ")}.` : "Only a package takes a label.",
-    );
-  }
+  const problem = labelProblem(known, label);
+  if (problem) fail(problem);
   // The meaning, where it's chosen, since a label read by its name alone gets picked wrong.
   const meaning = LABELS.find((each) => each.name === label)?.description;
   if (meaning) console.log(`pr: ${label} is for ${meaning}`);
+  return label;
+}
 
+type Found = BranchPr & { headRefOid: string; url: string };
+
+/** The branch's pull request, or none for `main`, a branch with none, or no `gh`. */
+function foundFor(branch: string): Found | undefined {
+  if (branch === "main") return undefined;
+  try {
+    return pullFrom(branch);
+  } catch {
+    // A branch with no pull request, or no `gh`, starts as a new one.
+    return undefined;
+  }
+}
+
+/** Switches to the branch of the open pull request titled `title`, and returns its name, or
+ *  nothing where none is open. */
+function joinOpen(title: string): string | undefined {
+  const into = titled(openPulls(), title);
+  if (!into) return undefined;
+  const branch = into.headRefName;
+  console.log(`"${title}" is open, so the change goes into ${branch}.`);
+  step("git", "fetch", "--quiet", "origin", branch);
+  let local = true;
+  try {
+    output("git", "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`);
+  } catch {
+    local = false;
+  }
+  // A local branch behind GitHub's catches up below, once the change is committed on it.
+  if (local) step("git", "switch", "--quiet", branch);
+  else step("git", "switch", "--quiet", "--track", `origin/${branch}`);
+  return branch;
+}
+
+/** Stops where `branch` has commits made after `found` merged, saying how to move them. */
+function stopOnWorkAfter(branch: string, title: string, found: Found): void {
+  const left = leftBy(found.number, found.headRefOid);
+  if (typeof left !== "object") return;
+  const next = branchFrom(branch, title) === branch ? "<new-branch>" : branchFrom(branch, title);
+  const short = left.after.map((commit) => commit.slice(0, 8)).join(" ");
+  fail(
+    `${branch} has commits made after #${found.number} merged. Move them with \`git switch --create ${next} origin/main\` and \`git cherry-pick ${short}\`, then run pnpm pr again.`,
+  );
+}
+
+/** The branch the change for `title` goes on, switched to, and whether its pull request is open:
+ *  this one, an open one with the same title, or a new one from `main`. */
+async function branchFor(title: string): Promise<{ branch: string; open: boolean }> {
   // The branches that merged go first, apart from this one, which the steps below decide on.
   gone({ others: true });
   let branch = output("git", "branch", "--show-current");
-  let found: (BranchPr & { headRefOid: string; url: string }) | undefined;
-  if (branch !== "main") {
-    try {
-      found = pullFrom(branch);
-    } catch {
-      // A branch with no pull request, or no `gh`, starts as a new one.
-    }
-  }
+  let found = foundFor(branch);
   if (found?.state === "MERGED" && leftBy(found.number, found.headRefOid) === "reused") {
     const own = branchFrom(branch, title);
     if (own !== branch) {
@@ -283,53 +336,32 @@ export async function pr(given: Parsed): Promise<void> {
     }
     found = undefined;
   }
-  let start = startOn(branch, title, found);
+  const start = startOn(branch, title, found);
   if ("stop" in start) fail(start.stop);
   // A branch whose pull request is open has a copy on GitHub, which may have commits of its own.
-  let open = start.from === "here" && found?.state === "OPEN";
-  if (start.from !== "here") {
-    const into = titled(openPulls(), title);
-    if (into) {
-      branch = into.headRefName;
-      console.log(`"${title}" is open, so the change goes into ${branch}.`);
-      step("git", "fetch", "--quiet", "origin", branch);
-      let local = true;
-      try {
-        output("git", "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`);
-      } catch {
-        local = false;
-      }
-      // A local branch behind GitHub's catches up below, once the change is committed on it.
-      if (local) step("git", "switch", "--quiet", branch);
-      else step("git", "switch", "--quiet", "--track", `origin/${branch}`);
-      start = { from: "here" };
-      open = true;
-    }
-  }
-  if (start.from === "merge" && found) {
+  if (start.from === "here") return { branch, open: found?.state === "OPEN" };
+  const joined = joinOpen(title);
+  if (joined) return { branch: joined, open: true };
+  let from = start.from;
+  if (from === "merge" && found) {
     console.log(`Waiting for #${found.number}, "${found.title}", to merge first.`);
     const timing = await landed(found.number, found.url);
     console.log(
       `#${found.number} merged${timing && `, ${timing},`} so "${title}" starts from main.`,
     );
-    start = { from: "origin" };
+    from = "origin";
   }
-  if (start.from === "origin" && found) {
-    const left = leftBy(found.number, found.headRefOid);
-    if (typeof left === "object") {
-      const next =
-        branchFrom(branch, title) === branch ? "<new-branch>" : branchFrom(branch, title);
-      const short = left.after.map((commit) => commit.slice(0, 8)).join(" ");
-      fail(
-        `${branch} has commits made after #${found.number} merged. Move them with \`git switch --create ${next} origin/main\` and \`git cherry-pick ${short}\`, then run pnpm pr again.`,
-      );
-    }
-  }
-  if (start.from !== "here") {
-    branch = branchFrom(branch, title);
-    const base = start.from === "origin" ? ["origin/main"] : [];
-    step("git", "switch", "--create", branch, ...base);
-  }
+  if (from === "origin" && found) stopOnWorkAfter(branch, title, found);
+  const named = branchFrom(branch, title);
+  step("git", "switch", "--create", named, ...(from === "origin" ? ["origin/main"] : []));
+  return { branch: named, open: false };
+}
+
+/** Opens the pull request for what's in the working tree, and waits for it with `--wait`. */
+export async function pr(given: Parsed): Promise<void> {
+  const title = titleOf(given);
+  const label = labelOf(given);
+  const { branch, open } = await branchFor(title);
   const body = given.text("body");
   if (body !== undefined) keepBody(branch, body);
 
