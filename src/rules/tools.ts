@@ -499,9 +499,7 @@ export const VERSION_RULES: Rule[] = [
       const { held, odd } = heldIn(text);
       if (!held.length && !odd.length) return undefined;
       return drifted([
-        ...odd.map(
-          (line) => `${WORKSPACE} has "${line}", which isn't in an ignoreDependencies list`,
-        ),
+        ...odd.map((line) => `${WORKSPACE} has "${line}", which isn't in an ignoreDeps list`),
         ...held.flatMap(({ name, reason }) => [
           ...(deps[name] ? [] : [`${name} is ignored, but isn't a dependency`]),
           ...(name in VERSIONS ? [`${name} is a tool craftz moves, so hold its rule instead`] : []),

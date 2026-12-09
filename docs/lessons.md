@@ -168,7 +168,7 @@ What each tool does that its docs don't say.
 
 ### pnpm
 
-- **An exact pin isn't a hold.** `pnpm update --latest` rewrote a private application's `0.6.17` to `0.6.18`, and a tsconfig `paths` mapping cleared the types but not the lint error beside them. `updateConfig.ignoreDependencies` in `pnpm-workspace.yaml` is what `outdated` and `update` both respect, tested on a scratch project with and without it.
+- **An exact pin isn't a hold.** `pnpm update --latest` rewrote a private application's `0.6.17` to `0.6.18`, and a tsconfig `paths` mapping cleared the types but not the lint error beside them. `update.ignoreDeps` in `pnpm-workspace.yaml` is what `outdated` and `update` both respect, tested on a scratch project with and without it. pnpm 12.28 renamed it from `updateConfig.ignoreDependencies`, tested the same way.
 - **pnpm 12's `outdated` lists the runtime and the package manager.** It named `node`, the reference's `devEngines` floor, as an outdated dev dependency, so `bump` ran `pnpm update --latest node`. That took 26.13.1 without a word and rewrote `>=26.13.0` as an exact version. It also kept Node out of `Left for review`, since it was current by then. `update` skips `node` and `pnpm`, which `heldTools` lists, and a test holds the two lists together.
 - **An exact pin with `onFail: error` breaks on every pnpm release.** A newer global pnpm refused with `ERR_PNPM_BAD_PM_VERSION`. `onFail: download` fetches and runs the pinned version.
 - **pnpm 12.13.0 needs its install script.** Its `pnpm` file is a placeholder for the native binary. Install the global pnpm from its GitHub release, as mise's default source does, not from npm. npm still warns that those scripts aren't covered by `allowScripts`, and a stricter npm would skip them.
