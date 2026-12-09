@@ -1,12 +1,11 @@
 # Plan
 
-craftz 0.34.0 is on npm, and its docs are live at [craftz.amitkaps.com](https://craftz.amitkaps.com). What each release changed is in its [notes on GitHub](https://github.com/amitkaps/craftz/releases). This plan says what's next, in order, and what works now. [The design](design.md) is the whole of what craftz becomes.
+craftz 0.35.0 is on npm, and its docs are live at [craftz.amitkaps.com](https://craftz.amitkaps.com). What each release changed is in its [notes on GitHub](https://github.com/amitkaps/craftz/releases). This plan says what's next, in order, and what works now. [The design](design.md) is the whole of what craftz becomes.
 
 This is a package's plan, of what craftz itself does next. Each repository moves to a release in its own pull request, which its own plan tracks, so this plan never lists those moves.
 
 ## Next, in order
 
-- [ ] **Release 0.35.0 once cf 1.0.0 clears pnpm's one-day hold**, after 19:07 UTC on 2026-12-09. `pnpm bump` then takes cf 1.0.0 and pnpm 12.28.0. The release brings a `ship` that names its folder, and `cf deploy --prebuilt` for an app. Follow [the release steps](development.md#release).
 - [ ] **Move to Vite+ 1.10.0 after 0.35.0**, in the next `pnpm bump`. Its Oxlint, Oxfmt and tsrs can flag code that passes now, so `align --candidate` shows what each repository fixes first.
   - [ ] Read `lint.ignorePatterns` through its `loadUserConfig`, so [`tools-code-health`](rules.md#tools-code-health) leaves out what `vp lint` does, however a repository writes the list.
   - [ ] Drop `--no-cache` from the `new` test's `verify`, since a nested `vp run` starts now ([vite-plus#3740](https://github.com/voidzero-dev/vite-plus/pull/3740)).
@@ -18,7 +17,7 @@ The next step after that comes from [Later](#later), or from what the repositori
 ## Where it is
 
 - **Each repository checks itself.** Its CI runs `craftz check` against the craftz it installs. What needs a login stays on the laptop: `craftz settings --check`, `craftz status`, and `pnpm align --local` for every repository at once. craftz checks itself from source, and its tests install the package `pnpm pack` writes, so a file the package leaves out fails a test.
-- **Exact versions.** Every shared tool and craftz are pinned exactly in the reference's `package.json`. cf is a release candidate that no repository installs, and craftz reads the Workers' compatibility date from the workerd it depends on. Node's floor is a security release of the first LTS, and pnpm is pinned exactly. `@playwright/test` is held to the version whose Chromium the Claude Code cloud image ships, which `pnpm bump` leaves.
+- **Exact versions.** Every shared tool and craftz are pinned exactly in the reference's `package.json`. No repository installs cf, and craftz reads the Workers' compatibility date from the workerd it depends on. Node's floor is a security release of the first LTS, and pnpm is pinned exactly. `@playwright/test` is held to the version whose Chromium the Claude Code cloud image ships, which `pnpm bump` leaves.
 - **The rules, checked and fixed.** [The rules](rules.md) are worded once, and each check and fix is in [src/rules/](../src/rules/), one module for each part, against the files in [reference/](../reference/README.md). `craftz rules`, `check` and `fix` run them from the installed version, and a second `fix` changes nothing. A repository holds a rule a tool blocks in its own `craftz.config.ts`, which `check` prints as a warning. A test per shape ([fixes.ts](../tests/fixes.ts)) breaks a new repository one file or key at a time and fails any fix that leaves its check drifting, bar the gaps it lists.
 - **Practice.** Eleven principles are a part of [the rules](rules.md), three before the code, five while writing it and three after it runs. Each repository's `lessons.md` groups its lessons under them, and `craftz check` holds every link into the rules to an id the installed craftz has.
 - **One way in craftz's own code.** A whole-repository audit left one `gh`, one command runner, one reader for `package.json` and JSON, one `isCraftz`, one `isPrerelease`, one `tmp` for the tests and one `flagged` for flags. A command takes a temporary folder from one module, and a test fails a `mkdtemp` anywhere else in `src/`.
