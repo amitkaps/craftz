@@ -13,6 +13,7 @@ import { githubLogin } from "./settings.ts";
 import { parts, stated } from "./stated.ts";
 import { OWNER, TOPIC, type Pkg, origin, read } from "./reference.ts";
 import { type Worker, worker } from "./worker.ts";
+import { DEPARTURES, type Departures, departuresIn } from "./departures.ts";
 
 export { type Worker, origin, worker };
 
@@ -55,6 +56,7 @@ const FILES = [
   ".claude/hooks/session-start.sh",
   ".claude/hooks/suggest-clear.sh",
   "cloudflare.config.ts",
+  DEPARTURES,
   "wrangler.jsonc",
   "wrangler.toml",
   // Whether a static site has its own page, which Vite builds.
@@ -137,6 +139,8 @@ export async function repoLabels(repo: string): Promise<string[] | Error> {
 
 export type Repo = {
   pkg: Pkg;
+  // What `craftz.config.ts` states, or why it can't be read.
+  departures: Departures | string;
   files: Files;
   deps: Record<string, string>;
   vitePlus?: string;
@@ -171,7 +175,7 @@ export type Finding = {
 /** @prose
  * # Holds
  *
- * A repository holds a rule a tool keeps it from, in `craftz.hold` in its `package.json`, with
+ * A repository holds a rule a tool keeps it from, in `hold` in its `craftz.config.ts`, with
  * the reason, which says when to look again. A held rule that drifts is a warning, printed with
  * its reason, and doesn't fail `craftz check`.
  *
@@ -180,7 +184,7 @@ export type Finding = {
  * can't outlive its reason.
  */
 function holding(it: Repo): Finding[] {
-  const holds = holdsOf(it.pkg);
+  const holds = holdsOf(it.departures);
   const all = checks();
   const findings = all.flatMap((check) => {
     const finding = check.run(it);
@@ -202,7 +206,8 @@ function holding(it: Repo): Finding[] {
   return [
     ...findings,
     ...unknown.map((id) => ({ drift: [`${id} is held, but no rule has that id`] })),
-    ...Object.keys(it.pkg.craftz?.hold ?? {})
+    ...(typeof it.departures === "string" ? [{ drift: [it.departures] }] : []),
+    ...Object.keys(typeof it.departures === "string" ? {} : (it.departures.hold ?? {}))
       .filter((id) => id in RENAMED)
       .map((id) => ({
         drift: [`${id} is held under its old id: \`craftz fix\` renames it to ${RENAMED[id]}`],
@@ -251,7 +256,8 @@ export function checks(): Check[] {
 function repoOf(files: Files): Repo {
   const pkg = JSON.parse(files["package.json"] ?? "{}") as Pkg;
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  return { pkg, files, deps, vitePlus: deps["vite-plus"], worker: worker(files) };
+  const departures = departuresIn(files[DEPARTURES]);
+  return { pkg, departures, files, deps, vitePlus: deps["vite-plus"], worker: worker(files) };
 }
 
 /** @prose
@@ -259,7 +265,7 @@ function repoOf(files: Files): Repo {
  *
  * Checks a folder from disk, which is how `craftz check` reads a repository, in its own CI or on
  * a laptop. Branch rules and labels aren't read, since they're settings, which `craftz settings`
- * reads and writes. The holds are the folder's own, in its `package.json`.
+ * reads and writes. The holds are the folder's own, in its `craftz.config.ts`.
  */
 export async function checkFolder(dir: string): Promise<{ findings: Finding[]; worker?: Worker }> {
   const it = { ...repoOf(fromDisk(dir)), dir };

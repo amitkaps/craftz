@@ -1255,7 +1255,7 @@ test("a package has exactly the release-notes labels, and any other repository's
   const rule = RULES.find((r) => r.id === "releases-labels")!;
   const names = ["breaking", "added", "fixed", "changed", "docs", "internal"];
   const drift = (pkg: Pkg, labels: string[]) =>
-    rule.check({ pkg, files: {}, deps: {}, labels })?.drift ?? [];
+    rule.check({ pkg, departures: {}, files: {}, deps: {}, labels })?.drift ?? [];
   expect(drift({}, names)).toEqual([]);
   expect(drift({}, [...names.filter((n) => n !== "changed"), "improved", "bug"])).toEqual([
     "no changed label",
@@ -1265,7 +1265,7 @@ test("a package has exactly the release-notes labels, and any other repository's
   // A repository with no release notes keeps what it made, like a label its own workflow files under.
   expect(drift({ private: true }, ["bug", "fuzz"])).toEqual([]);
   expect(
-    rule.check({ pkg: { private: true }, files: {}, deps: {}, labels: ["fuzz"] }),
+    rule.check({ pkg: { private: true }, departures: {}, files: {}, deps: {}, labels: ["fuzz"] }),
   ).toBeUndefined();
 });
 

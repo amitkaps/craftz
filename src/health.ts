@@ -4,7 +4,7 @@
  * How much of a repository's code is past a target for how easy it is to read and change. Oxlint's
  * own rules count it, by complexity, nesting, parameters and the lines of code in a function or a
  * file. [`tools-code-health`](../docs/rules.md#tools-code-health) holds each count to the one
- * `package.json` records, which only goes down.
+ * [`craftz.config.ts`](departures.ts) records, which only goes down.
  *
  * Package size and speed are measures of their own. A lint rule at the target would fail every
  * place past it today, and each would need a disable comment, which hides it. A count lets the
@@ -163,9 +163,10 @@ export function placesIn(dir: string, ignore: string[] = []): Places | undefined
 /** @prose
  * # The record
  *
- * `craftz.codeHealth` holds each measure as its target and how many places are over it, like
- * `"functionLoc": { "target": 50, "over": 15 }`, so the file says what its numbers count. The
- * target is the one here, written beside the count it was measured against. A count against
+ * `codeHealth` in `craftz.config.ts` holds each measure as its target and how many places are over
+ * it, like `functionLoc: { target: 50, over: 15 }`, so the file says what its numbers count.
+ *
+ * The target is the one here, written beside the count it was measured against. A count against
  * another target says nothing about this one, so the check fails it, and the fix records a new
  * count.
  */
@@ -182,16 +183,15 @@ export const NONE: Recorded = Object.fromEntries(
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
 
-/** What `craftz.codeHealth` records, or the reason it can't be read. */
+/** What `codeHealth` records, or the reason it can't be read. */
 export function recorded(value: unknown): Recorded | string {
   if (value === undefined) return {};
-  if (!isRecord(value)) return "craftz.codeHealth isn't an object of measures";
+  if (!isRecord(value)) return "codeHealth isn't an object of measures";
   const entries: Recorded = {};
   for (const [name, entry] of Object.entries(value)) {
-    if (!MEASURES.some((it) => it.name === name))
-      return `craftz.codeHealth.${name} isn't a measure`;
+    if (!MEASURES.some((it) => it.name === name)) return `codeHealth.${name} isn't a measure`;
     if (!isRecord(entry) || !isCount(entry["target"]) || !isCount(entry["over"]))
-      return `craftz.codeHealth.${name} isn't a target and a count over it`;
+      return `codeHealth.${name} isn't a target and a count over it`;
     entries[name] = { target: entry["target"], over: entry["over"] };
   }
   return entries;

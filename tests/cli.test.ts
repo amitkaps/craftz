@@ -8,7 +8,7 @@
  *
  * fix has to name the one file it changed, and a second run has to change nothing.
  *
- * A hold in `package.json` makes a holdable rule's error a warning, and the check passes. A hold
+ * A hold in `craftz.config.ts` makes a holdable rule's error a warning, and the check passes. A hold
  * on a rule that isn't holdable, or one with nothing to hold, fails it.
  *
  * `craftz new` runs from the package too, so the files it writes from have to be in it, and
@@ -20,6 +20,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { here } from "../src/reference.ts";
 import { join } from "node:path";
 import { beforeAll, expect, inject, test } from "vite-plus/test";
+import { departuresAt, departuresText } from "../src/departures.ts";
 import { write } from "../src/new.ts";
 import { commands } from "../src/stated.ts";
 import { usePacked } from "./packed.ts";
@@ -28,6 +29,12 @@ const dir = join(tmp("craftz-cli-"), "example");
 // The Markdown a pipe or an agent reads, even under a runner that forces colour.
 const { FORCE_COLOR: _, ...rest } = process.env;
 const env = { ...rest, NO_COLOR: "1" };
+// Writes `hold` into the repository's `craftz.config.ts`, beside the record `new` wrote.
+const holding = (hold: Record<string, string>) => {
+  const { codeHealth } = departuresAt(dir) as { codeHealth?: unknown };
+  writeFileSync(join(dir, "craftz.config.ts"), departuresText({ hold, codeHealth }));
+};
+
 const craftz = (...args: string[]) =>
   spawnSync(join(dir, "node_modules/.bin/craftz"), args, { cwd: dir, encoding: "utf8", env });
 
@@ -122,18 +129,13 @@ test("new runs from the package, with the files it writes", () => {
 
 test("a hold lets a holdable rule's warning pass, with its reason", () => {
   const file = join(dir, "package.json");
-  const original = readFileSync(file, "utf8");
-  const pkg = JSON.parse(original) as {
-    devDependencies: Record<string, string>;
-    craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
-  };
+  const departures = join(dir, "craftz.config.ts");
+  const [original, before] = [readFileSync(file, "utf8"), readFileSync(departures, "utf8")];
+  const pkg = JSON.parse(original) as { devDependencies: Record<string, string> };
   try {
     pkg.devDependencies["@types/node"] = "25.9.3";
-    pkg.craftz = {
-      ...pkg.craftz,
-      hold: { "tools-types-node": "A tool needs 25. Move when it takes 26." },
-    };
     writeFileSync(file, JSON.stringify(pkg, null, 2));
+    holding({ "tools-types-node": "A tool needs 25. Move when it takes 26." });
     const held = craftz("check", dir);
     expect([held.status, held.stdout]).toEqual([
       0,
@@ -141,36 +143,33 @@ test("a hold lets a holdable rule's warning pass, with its reason", () => {
     ]);
     expect(held.stdout).toContain("; held: A tool needs 25.");
 
-    pkg.craftz = { ...pkg.craftz, hold: { "scripts-verify": "A choice." } };
-    writeFileSync(file, JSON.stringify(pkg, null, 2));
+    holding({ "scripts-verify": "A choice." });
     const choice = craftz("check", dir);
     expect([choice.status, choice.stdout]).toEqual([
       1,
       expect.stringContaining("scripts-verify: is held, but it isn't"),
     ]);
 
-    pkg.devDependencies = (JSON.parse(original) as typeof pkg).devDependencies;
-    pkg.craftz = { ...pkg.craftz, hold: { "tools-types-node": "Nothing left to hold." } };
-    writeFileSync(file, JSON.stringify(pkg, null, 2));
+    writeFileSync(file, original);
+    holding({ "tools-types-node": "Nothing left to hold." });
     const stale = craftz("check", dir);
     expect([stale.status, stale.stdout]).toEqual([1, expect.stringContaining("drop the hold")]);
   } finally {
     writeFileSync(file, original);
+    writeFileSync(departures, before);
   }
   // Three checks in a row, beside new's verify runs, can pass five seconds.
 }, 30_000);
 
 test("a hold under a rule's old id still holds, and fix renames it", () => {
   const file = join(dir, "package.json");
-  const original = readFileSync(file, "utf8");
-  const pkg = JSON.parse(original) as {
-    devDependencies: Record<string, string>;
-    craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
-  };
+  const departures = join(dir, "craftz.config.ts");
+  const [original, before] = [readFileSync(file, "utf8"), readFileSync(departures, "utf8")];
+  const pkg = JSON.parse(original) as { devDependencies: Record<string, string> };
   try {
     pkg.devDependencies["@types/node"] = "25.9.3";
-    pkg.craftz = { ...pkg.craftz, hold: { "versions-types-node": "A tool needs 25." } };
     writeFileSync(file, JSON.stringify(pkg, null, 2));
+    holding({ "versions-types-node": "A tool needs 25." });
     const old = craftz("check", dir);
     expect([old.status, old.stdout]).toEqual([
       1,
@@ -180,25 +179,49 @@ test("a hold under a rule's old id still holds, and fix renames it", () => {
 
     expect(craftz("fix", dir).status).toBe(0);
     const fixed = JSON.parse(readFileSync(file, "utf8")) as typeof pkg;
-    expect([fixed.craftz?.hold, fixed.devDependencies["@types/node"]]).toEqual([
-      { "tools-types-node": "A tool needs 25." },
-      "25.9.3",
-    ]);
+    expect([
+      (departuresAt(dir) as { hold?: unknown }).hold,
+      fixed.devDependencies["@types/node"],
+    ]).toEqual([{ "tools-types-node": "A tool needs 25." }, "25.9.3"]);
   } finally {
     writeFileSync(file, original);
+    writeFileSync(departures, before);
+  }
+}, 30_000);
+
+test("a hold in package.json, where it once was, moves to craftz.config.ts", () => {
+  const file = join(dir, "package.json");
+  const departures = join(dir, "craftz.config.ts");
+  const [original, before] = [readFileSync(file, "utf8"), readFileSync(departures, "utf8")];
+  const pkg = JSON.parse(original) as { craftz?: { hold: Record<string, string> } };
+  try {
+    pkg.craftz = { hold: { "tools-tsconfig": "A tool writes its own." } };
+    writeFileSync(file, JSON.stringify(pkg, null, 2));
+    expect(craftz("check", dir).stdout).toContain(
+      "tools-craftz-config: package.json has craftz, which goes in craftz.config.ts",
+    );
+    // The hold moves as it is, with nothing to hold here, so the check after the fix names that.
+    expect(craftz("fix", dir).stdout).toContain(
+      "Changed:\n    craftz.config.ts\n    package.json\n",
+    );
+    const moved = departuresAt(dir) as { hold?: unknown; codeHealth?: unknown };
+    expect([
+      "craftz" in (JSON.parse(readFileSync(file, "utf8")) as object),
+      moved.hold,
+      moved.codeHealth !== undefined,
+    ]).toEqual([false, { "tools-tsconfig": "A tool writes its own." }, true]);
+  } finally {
+    writeFileSync(file, original);
+    writeFileSync(departures, before);
   }
 }, 30_000);
 
 test("a held rule with several differences is one line, and --all lists each", () => {
-  const pkgFile = join(dir, "package.json");
+  const departures = join(dir, "craftz.config.ts");
   const tsFile = join(dir, "tsconfig.json");
-  const [pkgText, tsText] = [readFileSync(pkgFile, "utf8"), readFileSync(tsFile, "utf8")];
+  const [before, tsText] = [readFileSync(departures, "utf8"), readFileSync(tsFile, "utf8")];
   try {
-    const pkg = JSON.parse(pkgText) as {
-      craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
-    };
-    pkg.craftz = { ...pkg.craftz, hold: { "tools-tsconfig": "A tool writes its own." } };
-    writeFileSync(pkgFile, JSON.stringify(pkg, null, 2));
+    holding({ "tools-tsconfig": "A tool writes its own." });
     writeFileSync(tsFile, JSON.stringify({ compilerOptions: {}, include: ["src"] }));
     const lines = (stdout: string) =>
       stdout.split("\n").filter((l) => l.includes("tools-tsconfig"));
@@ -209,7 +232,7 @@ test("a held rule with several differences is one line, and --all lists each", (
     const all = craftz("check", "--all");
     expect(lines(all.stdout).length).toBeGreaterThan(1);
   } finally {
-    writeFileSync(pkgFile, pkgText);
+    writeFileSync(departures, before);
     writeFileSync(tsFile, tsText);
   }
 }, 30_000);
