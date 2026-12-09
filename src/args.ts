@@ -133,6 +133,27 @@ export function joined(args: string[], text: string[]): string[] {
   return out;
 }
 
+/** What's wrong with the words a command that takes `takes` was given, as why and what to
+ *  do instead, or nothing. Only `craftz help` takes the word `help`. */
+export function wordsProblem(
+  takes: Takes,
+  run: string,
+  words: string[],
+): { why: string; instead?: string } | undefined {
+  if (takes !== "command" && words.some((word) => word.trim().toLowerCase() === "help")) {
+    return {
+      why: "`help` isn't an argument",
+      instead: `and it has no help word. Run \`${run} --help\` for what it does`,
+    };
+  }
+  if (takes === "none" && words.length) return { why: "it takes no arguments" };
+  if (takes === "dir" && words.length > 1) return { why: "it takes one folder" };
+  if ((takes === "one" || takes === "command") && words.length > 1) {
+    return { why: "it takes one argument" };
+  }
+  return undefined;
+}
+
 /**
  * Reads what a command was given, or stops. `--help` and `-h` print its section and exit 0.
  * An option it doesn't take, the word `help`, too many words and a folder that isn't there each
@@ -178,17 +199,8 @@ export function parsed(name: Command | Script, argv: string[]): Parsed {
   }
 
   const { values, positionals: words } = read;
-  if (spec.takes !== "command" && words.some((word) => word.trim().toLowerCase() === "help")) {
-    refuse(
-      "`help` isn't an argument",
-      `and it has no help word. Run \`${spec.run} --help\` for what it does`,
-    );
-  }
-  if (spec.takes === "none" && words.length) refuse("it takes no arguments");
-  if (spec.takes === "dir" && words.length > 1) refuse("it takes one folder");
-  if ((spec.takes === "one" || spec.takes === "command") && words.length > 1) {
-    refuse("it takes one argument");
-  }
+  const problem = wordsProblem(spec.takes, spec.run, words);
+  if (problem) refuse(problem.why, problem.instead);
   const dir = resolve(spec.takes === "dir" ? (words[0] ?? ".") : ".");
   if (spec.takes === "dir" && !existsSync(dir)) refuse(`${dir} isn't a folder`);
 
