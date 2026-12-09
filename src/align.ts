@@ -42,6 +42,8 @@ import { pinWorkerd } from "./runtime.ts";
 import { writePkg } from "./rules/shared.ts";
 import { checkSettings, writeSettings } from "./apply.ts";
 import { catchUp } from "./gone.ts";
+// `pnpm pr`'s merge of `main`, named apart from `gone`'s `catchUp`, which pulls a checkout.
+import { catchUp as mergeMain } from "./pr.ts";
 import { type Check, failedCheck } from "./github.ts";
 import { fixFiles } from "./rules.ts";
 import { heldIn } from "./rules/shared.ts";
@@ -584,9 +586,10 @@ failed ||= trial?.ok === false;
  * prints a dot as it merges, and one that doesn't is listed after.
  *
  * It asks GitHub every ten seconds, as `pnpm pr --wait` does. A check counts by its latest run,
- * since adding a label starts a new run that cancels the old one. One that falls behind `main` has
- * its branch updated, and one that's ready is merged, as `pnpm pr --wait` does. The report after says so, since that update's CI
- * is the wait that's left. A pull request that fails or closes is reported and not waited for.
+ * since adding a label starts a new run that cancels the old one. One that's ready is merged, as
+ * `pnpm pr --wait` does. One that falls behind `main` merges it in its clone and runs `fix` before
+ * the push, as `pnpm pr` does, since a merge on GitHub runs no fix. The report after says so, since
+ * that update's CI is the wait that's left. A pull request that fails or closes is reported and not waited for.
  *
  * One that conflicts with `main` is never merged, so it isn't waited for either. When `main`
  * already installs the craftz it moves to, another pull request moved the repository while the
@@ -601,6 +604,29 @@ function craftzOnMain(repo: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Merges `main` into the branch in its clone, with `pnpm pr`'s step, and runs `fix` before pushing,
+ * as `pnpm pr` does. A merge on GitHub runs no fix, so a record that `main` lowered meanwhile, like
+ * code health's, failed CI. A conflict leaves the branch as it was, for GitHub to report as one.
+ */
+async function updateAlign(state: State, url: string): Promise<void> {
+  const { dir, log } = state;
+  const caught = mergeMain(dir);
+  if ("conflicts" in caught) {
+    await sh(dir, log, "git", "merge", "--abort");
+    throw new Error(`${caught.from} conflicts in ${caught.conflicts.join(", ")}`);
+  }
+  await sh(dir, log, "pnpm", "install");
+  // What fix leaves for a hand is CI's to report, so the branch moves either way.
+  await sh(dir, log, "pnpm", "run", "fix").catch(() => undefined);
+  await sh(dir, log, "git", "add", "-A");
+  if ((await sh(dir, log, "git", "status", "--porcelain")).trim())
+    await sh(dir, log, "git", "commit", "--quiet", "-m", "Run fix on main's changes");
+  // A pull request that merged meanwhile would have its branch pushed again, so it's asked first.
+  const { stdout } = await run("gh", ["pr", "view", url, "--json", "state", "-q", ".state"]);
+  if (stdout.trim() === "OPEN") await sh(dir, log, "git", "push", "--quiet", "origin", "align");
 }
 
 async function merge(state: State): Promise<string | undefined> {
@@ -624,7 +650,7 @@ async function merge(state: State): Promise<string | undefined> {
     if (pr.mergeStateStatus === "BEHIND") {
       // A pull request that's merging reads as behind its own merge for a moment, so a failed update
       // only means asking again.
-      await run("gh", ["pr", "update-branch", url]).then(
+      await updateAlign(state, url).then(
         () => (state.updates = (state.updates ?? 0) + 1),
         () => undefined,
       );
