@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
-import { SCRIPTS, SPECS } from "../src/args.ts";
+import { SCRIPTS, SPECS, wordsProblem } from "../src/args.ts";
 import { commands, help, helpOn, scriptHelp } from "../src/stated.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -34,4 +34,21 @@ test("help lists each command, and prints one's section", () => {
   expect(helpOn("deps")).toMatch(/^## What's installed\n/);
   expect(helpOn("deps")).toContain("https://craftz.amitkaps.com/docs/usage.md#deps");
   expect(helpOn("nothing")).toBeUndefined();
+});
+
+test("a command refuses the word help, and more words than it takes", () => {
+  const why = (takes: Parameters<typeof wordsProblem>[0], ...words: string[]) =>
+    wordsProblem(takes, "craftz x", words)?.why;
+  expect(wordsProblem("any", "craftz x", ["Help"])).toEqual({
+    why: "`help` isn't an argument",
+    instead: "and it has no help word. Run `craftz x --help` for what it does",
+  });
+  expect(why("command", "help")).toBeUndefined();
+  expect(why("none")).toBeUndefined();
+  expect(why("none", "a")).toBe("it takes no arguments");
+  expect(why("dir", "a")).toBeUndefined();
+  expect(why("dir", "a", "b")).toBe("it takes one folder");
+  expect(why("one", "a", "b")).toBe("it takes one argument");
+  expect(why("command", "a", "b")).toBe("it takes one argument");
+  expect(why("any", "a", "b", "c")).toBeUndefined();
 });
