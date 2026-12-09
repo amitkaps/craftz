@@ -7,6 +7,7 @@ This is a package's plan, of what craftz itself does next. Each repository moves
 ## Next, in order
 
 - [ ] **Release 0.35.0 once cf 1.0.0 clears pnpm's one-day hold**, after 19:07 UTC on 2026-12-09. `pnpm bump` then takes cf 1.0.0 and pnpm 12.28.0. The release brings a `ship` that names its folder, and `cf deploy --prebuilt` for an app. Follow [the release steps](development.md#release).
+- [ ] **Read `lint.ignorePatterns` through Vite+'s `loadUserConfig`** once the bump takes Vite+ 1.10.0, so [`tools-code-health`](rules.md#tools-code-health) leaves out what `vp lint` does. Parsing misses a list a repository writes as a variable or imports, which is a valid way to extend `lint`.
 - [ ] **Drop wrangler from the reference** once no repository deploys with it. Two still have a `wrangler.toml`, and each moves in its own pull request. Then `craftz deploy` runs only cf, `cf workers types` replaces `wrangler types`, and [worker.ts](../src/worker.ts) stops reading `wrangler.toml` with regexes.
 - [ ] **Add `no-unsafe-type-assertion` to [`tools-lint`](rules.md#tools-lint).** A private application holds it, and it flags 175 places in craftz, 55 in markz and 15 in prose. Each is a cast of data read from JSON, a file or GitHub, which a parse where it comes in replaces. `api` and `readJson` return `unknown` now, so each cast is at its call.
 
