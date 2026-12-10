@@ -77,7 +77,7 @@ export default {
     name: "prose",
     domains: ["prose.amitkaps.com"],
     assets: { directory: ".prose" },
-    compatibilityDate: "2026-12-07",
+    compatibilityDate: "2026-12-08",
     workersDev: false,
     previewUrls: false,
   },

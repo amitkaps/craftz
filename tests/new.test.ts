@@ -90,11 +90,8 @@ for (const [what, start] of verified) {
     const git = (...args: string[]) => promisify(execFile)("git", args, { cwd: dir, env });
     await git("add", "-A");
     await git("commit", "-q", "-m", "Start");
-    // This is `verify`, uncached. A cached task tracks the files its processes read, and a
-    // cached `vp run` inside one, as craftz's own `tested` is, fails to spawn.
-    await expect(
-      run("exec", "vp", "run", "--no-cache", "--log", "grouped", "all"),
-    ).resolves.toBeTruthy();
+    // This is `verify`, run inside craftz's own cached `tested`, as a new repository runs it.
+    await expect(run("exec", "vp", "run", "--log", "grouped", "all")).resolves.toBeTruthy();
   });
 }
 
