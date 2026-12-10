@@ -75,6 +75,11 @@ test("the files the lint leaves out are read as Vite+ reads the config, however 
   });
   expect(lintIgnored(written)).toEqual(["fixtures/**", "public/**"]);
   expect(lintIgnored(repository({}))).toEqual([]);
+  // A config function gets the mode `vp lint` passes it, so the list is the one it lints with.
+  const moded = repository({
+    "vite.config.ts": "export default ({ mode }) => ({ lint: { ignorePatterns: [mode] } });\n",
+  });
+  expect(lintIgnored(moded)).toEqual(["development"]);
   // A config that can't load fails, rather than measure what its lint leaves out.
   const broken = repository({ "vite.config.ts": 'import "./missing.ts";\nexport default {};\n' });
   expect(lintIgnored(broken)).toMatch(/^vite.config.ts can't be loaded: /);

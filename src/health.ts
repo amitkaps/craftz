@@ -111,14 +111,15 @@ function oxlint(dir: string): string | undefined {
 
 /**
  * The files `dir`'s lint leaves out, as Vite+ reads its config, or why they can't be read. The
- * config is loaded by Vite's own loader, in a process of its own since a check doesn't wait. So a
- * list written as a variable or imported counts, as it does for `vp lint`, and a repository
- * measures only its own code. Measuring without the list would reach a file left out on purpose,
- * like a vendored app, so a config that can't be loaded fails.
+ * config is read by Vite+'s own `loadUserConfig`, in a process of its own since a check doesn't
+ * wait. It reads as `vp lint` does, with the same mode for a config function. So a list written as
+ * a variable or imported counts, and a repository measures only its own code. Measuring without
+ * the list would reach a file left out on purpose, like a vendored app, so a config that can't be
+ * loaded fails.
  */
 export function lintIgnored(dir: string): string[] | string {
-  const load = `import { loadConfigFromFile } from "vite-plus";
-const loaded = await loadConfigFromFile({ command: "build", mode: "production" }, undefined, process.cwd(), "silent");
+  const load = `import { loadUserConfig } from "vite-plus/config";
+const loaded = await loadUserConfig({ fields: ["lint"] });
 console.log(JSON.stringify(loaded?.config?.lint?.ignorePatterns ?? []));`;
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", load], {
     cwd: dir,
