@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { OWNER, type Pkg, read, readPkg, here } from "../reference.ts";
 import type { Rule } from "../rules.ts";
 import { anchors, linkedRules } from "../stated.ts";
+import { CONFIG } from "../worker.ts";
 import { drifted, CLAUDE, owns } from "./shared.ts";
 
 /** @prose
@@ -30,8 +31,7 @@ export type Shape = { package: boolean; site: boolean };
 // What a folder publishes and deploys: a package unless it's private, a site if it has a
 // Worker's config, either, both or neither.
 function shapeOf(dir: string, pkg: Pkg): Shape {
-  const site = ["cloudflare.config.ts", "wrangler.jsonc", "wrangler.toml"];
-  return { package: !pkg.private, site: site.some((file) => existsSync(join(dir, file))) };
+  return { package: !pkg.private, site: existsSync(join(dir, CONFIG)) };
 }
 
 // Words as a list in a sentence, like "build, test, release and deploy".

@@ -104,7 +104,7 @@ A new craftz brings its rules, and the versions of the tools it was tested with.
 pnpm craftz deploy .prose
 ```
 
-`craftz deploy` deploys the site the folder has built, and a site's `ship` script runs it, which is the Worker's deploy command. For a `cloudflare.config.ts`, it uploads the folder named after `deploy`, as `cf deploy` takes it, sending only the files Cloudflare doesn't have, then writes the Worker's domains and turns its other addresses off. It needs `CLOUDFLARE_API_TOKEN`, which Workers Builds sets, and `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. An app, a `cloudflare.config.ts` with SvelteKit's Cloudflare adapter, runs `cf deploy --prebuilt` on the Build Output the adapter wrote, and a `wrangler.toml` runs `wrangler deploy`. Either is the repository's own, and takes no folder.
+`craftz deploy` deploys the site the folder has built, and a site's `ship` script runs it, which is the Worker's deploy command. For a `cloudflare.config.ts`, it uploads the folder named after `deploy`, as `cf deploy` takes it, sending only the files Cloudflare doesn't have, then writes the Worker's domains and turns its other addresses off. It needs `CLOUDFLARE_API_TOKEN`, which Workers Builds sets, and `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. An app, a `cloudflare.config.ts` with SvelteKit's Cloudflare adapter, runs `cf deploy --prebuilt` on the Build Output the adapter wrote, with its own cf, and takes no folder.
 
 ## Pull requests
 
@@ -244,7 +244,7 @@ pnpm bump
 pnpm bump --push --take pnpm,node
 ```
 
-The reference pins the versions every repository uses, like Vite+, TypeScript and wrangler, so they move only when craftz's reference does. bump moves it to the newest versions pnpm's one-day wait allows. It lists the workflows' actions that have a later major, like `actions/upload-artifact`. It also lists the tools it moves only when told to that have a newer version, which are pnpm and the Node floor. Then it runs craftz's fixes from source against them. On its own it's a preview, which pushes nothing. `--push` opens craftz's pull request, and `--take` names the listed tools to move with it, everywhere the reference states them. Run it before a release, so the release carries them, then `pnpm align` takes them to the others. It ends with a `Next` section, one instruction for each thing left, so whoever ran it knows whether to release or to act first. A new major under `Left for review` never blocks a release, and a failure or a change under `By hand` does.
+The reference pins the versions every repository uses, like Vite+, TypeScript and cf, so they move only when craftz's reference does. bump moves it to the newest versions pnpm's one-day wait allows. It lists the workflows' actions that have a later major, like `actions/upload-artifact`. It also lists the tools it moves only when told to that have a newer version, which are pnpm and the Node floor. Then it runs craftz's fixes from source against them. On its own it's a preview, which pushes nothing. `--push` opens craftz's pull request, and `--take` names the listed tools to move with it, everywhere the reference states them. Run it before a release, so the release carries them, then `pnpm align` takes them to the others. It ends with a `Next` section, one instruction for each thing left, so whoever ran it knows whether to release or to act first. A new major under `Left for review` never blocks a release, and a failure or a change under `By hand` does.
 
 ## For agents
 
