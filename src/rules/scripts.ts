@@ -409,7 +409,7 @@ export const SCRIPT_RULES: Rule[] = [
    * # ship
    *
    * A static site's `ship` names the folder it uploads, as `craftz deploy .prose`, like
-   * `cf deploy ./dist`. An app's is `craftz deploy` alone, since wrangler reads its own folder.
+   * `cf deploy ./dist`. An app's is `craftz deploy` alone, since cf reads the Build Output its build wrote.
    * The fix writes the folder the site serves, from `ship` or from a config not yet moved.
    */
   {

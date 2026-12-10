@@ -488,7 +488,6 @@ export const VERSION_RULES: Rule[] = [
       );
     },
   },
-  version("tools-wrangler", "wrangler"),
   version("tools-publint", "publint"),
   version("tools-playwright", "@playwright/test"),
   owns("tools-workspace", [WORKSPACE]),

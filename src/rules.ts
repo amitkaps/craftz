@@ -72,7 +72,6 @@ export const RENAMED: Record<string, string> = {
       "types-node",
       "typescript",
       "vite-plus",
-      "wrangler",
     ].map((name) => [`versions-${name}`, `tools-${name}`]),
   ),
 };

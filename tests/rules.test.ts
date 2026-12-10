@@ -726,7 +726,7 @@ const sveltekitConfig = (more: string) => `export default defineConfig({
 
 test("the fix pins the shared tsconfig's rootDirs, and syncs first in prepare", () => {
   const dir = tmp("craftz-sveltekit-pin-");
-  const scripts = { prepare: "wrangler types" };
+  const scripts = { prepare: "vp config" };
   writeFileSync(
     join(dir, "package.json"),
     JSON.stringify({ private: true, scripts, devDependencies: { "@sveltejs/kit": "3.0.0" } }),
@@ -744,7 +744,7 @@ test("the fix pins the shared tsconfig's rootDirs, and syncs first in prepare", 
   expect(check()).toEqual([UNPINNED, UNPREPARED]);
   fix();
   expect(check()).toEqual([]);
-  expect(read().scripts?.["prepare"]).toBe("svelte-kit sync && wrangler types");
+  expect(read().scripts?.["prepare"]).toBe("svelte-kit sync && vp config");
   const fixed = readFileSync(file, "utf8");
   expect(fixed).toContain("// oxlint-disable-next-line typescript/no-deprecated");
   // SvelteKit types the argument as `any`, which a repository's lint may refuse to read.
@@ -1117,22 +1117,25 @@ test("a static site SvelteKit builds keeps vp build, and the fix leaves it", () 
   expect(own().scripts).toEqual({ build: "vp build", verify });
 });
 
-test("an app on wrangler keeps wrangler, though an adapter sets its main", () => {
-  const dir = tmp("craftz-wrangler-");
-  const config = `name = "base"
-
-[assets]
-directory = ".svelte-kit/cloudflare"
-`;
-  writeFileSync(join(dir, "wrangler.toml"), config);
-  const pkg = JSON.stringify({ devDependencies: { "@sveltejs/kit": "3.0.0", wrangler: "4.0.0" } });
-  writeFileSync(join(dir, "package.json"), pkg);
-  const files = { "wrangler.toml": config };
-  expect(worker(files)?.deploys).toBe("app");
-  const rule = RULES.find((r) => r.id === "cloudflare-static");
-  expect(rule?.check({ worker: worker(files) } as unknown as Repo)).toBeUndefined();
-  if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
-  expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(pkg);
+test("a wrangler config is no Worker, and cloudflare-config names it, held or not", () => {
+  const wrangler = { "wrangler.toml": 'name = "base"\n', "wrangler.jsonc": '{ "name": "base" }' };
+  expect(worker(wrangler)).toBeUndefined();
+  const rule = RULES.find((r) => r.id === "cloudflare-config");
+  // craftz deploys only with cf, so there's no wrangler for a hold to keep.
+  expect(rule?.holdable).toBeFalsy();
+  const drift = (files: Record<string, string>) =>
+    rule?.check({ files, worker: worker(files) } as unknown as Repo)?.drift;
+  const moved = "write cloudflare.config.ts, as cf's config is, and delete it";
+  expect(drift(wrangler)).toEqual([
+    `has wrangler.jsonc, which craftz doesn't deploy: ${moved}`,
+    `has wrangler.toml, which craftz doesn't deploy: ${moved}`,
+  ]);
+  const cf = { "cloudflare.config.ts": 'export default { worker: { name: "base" } };\n' };
+  expect(drift(cf)).toEqual([]);
+  expect(drift({ ...cf, "wrangler.toml": wrangler["wrangler.toml"] })).toEqual([
+    `has wrangler.toml, which craftz doesn't deploy: ${moved}`,
+  ]);
+  expect(drift({})).toBeUndefined();
 });
 
 test("the reference is on no pre-release", () => {

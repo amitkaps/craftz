@@ -55,7 +55,7 @@ What a repository must have follows from four axes. Each is read from where it a
 | repository | public or private    | GitHub                                                |
 
 - **Publish.** A package is published to npm, so its audience there is public. A private npm package would be a fifth value, and none is needed yet.
-- **Deploy.** A site deploys to a Cloudflare Worker. One whose `cloudflare.config.ts` names no code to run is static, whatever builds its files, like [a prose site](rules.md#a-static-site) or a Vite page. cf's `entrypoint` makes it an [app](rules.md#an-app), and so does a wrangler config, since a framework's adapter can set wrangler's `main` itself.
+- **Deploy.** A site deploys to a Cloudflare Worker. One whose `cloudflare.config.ts` names no code to run is static, whatever builds its files, like [a prose site](rules.md#a-static-site) or a Vite page. cf's `entrypoint` makes it an [app](rules.md#an-app), and so does SvelteKit's Cloudflare adapter, which supplies the code itself.
 - **Audience.** A site is internal when Cloudflare Access covers its domain, as [Internal sites](rules.md#internal-sites) says. Audience applies only to a site.
 - **Repository.** Whether the code is public is separate from whether the site is. A private repository can have a public site, and a public repository an internal one.
 
@@ -63,13 +63,13 @@ A package can have a site, like markz and its docs. A repository with neither is
 
 What each value gets:
 
-| Axis                | Gets                                                                 |
-| ------------------- | -------------------------------------------------------------------- |
-| publish: package    | `vp pack`, the release workflow, a release-notes label               |
-| deploy: static      | Cloudflare's plugin with `assetsOnly`, `cf deploy --prebuilt`        |
-| deploy: app         | the adapter, `wrangler types`, and wrangler's deploy while it's held |
-| audience: internal  | its other addresses off, and Access's policy checked                 |
-| repository: private | no `LICENSE`, and never named in craftz                              |
+| Axis                | Gets                                                          |
+| ------------------- | ------------------------------------------------------------- |
+| publish: package    | `vp pack`, the release workflow, a release-notes label        |
+| deploy: static      | Cloudflare's plugin with `assetsOnly`, `cf deploy --prebuilt` |
+| deploy: app         | the adapter, and `cf deploy --prebuilt` on its Build Output   |
+| audience: internal  | its other addresses off, and Access's policy checked          |
+| repository: private | no `LICENSE`, and never named in craftz                       |
 
 A static site's files can come from anywhere, like `.prose` as `publicDir` or Vite's own pages, and nothing about the deploy changes. The axes don't overlap, so there's nothing to choose between. The deploy axis is the one that could, and the Worker config settles it, since code to run makes it an app. So no repository ever writes its type down.
 
@@ -153,8 +153,6 @@ export default {
 ```
 
 A note that reads npm, like a newer craftz, is `status`'s, not `check`'s, so a `verify` never waits on npm. It's left out when npm can't be reached.
-
-An app that deploys with wrangler while cf can't build it holds `cloudflare-config`. Its `wrangler.toml` is its own until the hold goes, and no rule describes it.
 
 ## Versions come with craftz
 

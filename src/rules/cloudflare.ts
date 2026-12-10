@@ -1,15 +1,15 @@
 /** @prose
  * # The Cloudflare rules
  *
- * The rules under [Cloudflare](../../docs/rules.md#cloudflare): a static site's Worker config,
- * which is `cloudflare.config.ts` and not wrangler's, and nothing of Cloudflare's plugin in a
- * site that is only uploaded.
+ * The rules under [Cloudflare](../../docs/rules.md#cloudflare): a site's Worker config, which is
+ * `cloudflare.config.ts` and not wrangler's, and nothing of Cloudflare's plugin in a site that is
+ * only uploaded.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { readPkg } from "../reference.ts";
 import { withValues, withoutKey } from "../edit.ts";
-import { workerIn } from "../worker.ts";
+import { WRANGLER, workerIn } from "../worker.ts";
 import type { Rule } from "../rules.ts";
 import { unruled, WORKER } from "./tools.ts";
 import { shipFor } from "./scripts.ts";
@@ -21,14 +21,24 @@ const CLOUDFLARE_TOOLS = ["cf", "@cloudflare/vite-plugin", "wrangler"];
 const SVELTEKIT = "@sveltejs/kit";
 
 export const CLOUDFLARE_RULES: Rule[] = [
+  /** @prose
+   * # The Worker's config
+   *
+   * A wrangler config is drift wherever it is, beside `cloudflare.config.ts` or in place of it.
+   * craftz deploys only with cf, so a site left on wrangler would read as having no Worker, and
+   * fail nowhere.
+   *
+   * No hold keeps it, since there's no wrangler deploy left for one to keep. Moving is by hand, as
+   * `cf migrate` starts it, since the config's addresses and folder are the site's.
+   */
   {
     id: "cloudflare-config",
-    holdable: true,
-    check: ({ worker: site }) => {
-      if (!site) return undefined;
-      const drift =
-        site.file === "cloudflare.config.ts" ? [] : [`still on wrangler (${site.file})`];
-      return { value: site.file, drift };
+    check: ({ files, worker: site }) => {
+      const left = WRANGLER.filter((file) => files[file]);
+      if (!site && !left.length) return undefined;
+      const moved = "write cloudflare.config.ts, as cf's config is, and delete it";
+      const drift = left.map((file) => `has ${file}, which craftz doesn't deploy: ${moved}`);
+      return { value: site?.file ?? left[0], drift };
     },
   },
   /** @prose
@@ -42,13 +52,11 @@ export const CLOUDFLARE_RULES: Rule[] = [
    * and `ship` names the folder instead. The fix moves it there, and is deleted once every site
    * has moved.
    *
-   * A site on wrangler, like base, is left out. It's held on wrangler, so it moves when it moves
-   * to `cloudflare.config.ts`.
    */
   {
     id: "cloudflare-site",
     check: ({ files, worker: site }) => {
-      if (site?.file !== "cloudflare.config.ts") return undefined;
+      if (!site) return undefined;
       const text = files[site.file] ?? "";
       return drifted([
         ...unruled(text, { worker: WORKER }),
@@ -59,7 +67,7 @@ export const CLOUDFLARE_RULES: Rule[] = [
       in: "files",
       apply: (dir) => {
         const site = workerIn(dir);
-        if (site?.file !== "cloudflare.config.ts") return;
+        if (!site) return;
         if (site.namesFolder) {
           const pkg = readPkg(dir);
           pkg.scripts = { ...pkg.scripts, ship: shipFor(pkg, site) };

@@ -124,7 +124,6 @@ export const TOOLS = [
   "@amitkaps/prose",
   "@amitkaps/markz",
   "cf",
-  "wrangler",
   "publint",
   "@amitkaps/craftz",
 ];

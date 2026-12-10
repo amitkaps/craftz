@@ -179,7 +179,7 @@ async function update(dir: string, log: string[], skip: string[]): Promise<strin
  * a tool is taken, as [A bump](#a-bump) says.
  *
  * Every tool is in its
- * `package.json`, wrangler too, so one update moves them all, within pnpm's one-day wait, and each
+ * `package.json`, cf too, so one update moves them all, within pnpm's one-day wait, and each
  * stays exact.
  *
  * The reference's workflows are read too, and each action with a later major is listed beside the

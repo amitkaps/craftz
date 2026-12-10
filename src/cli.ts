@@ -100,10 +100,9 @@ function target(dir: string): Target {
  * itself to the Worker its `cloudflare.config.ts` states ([deploy.ts](deploy.ts)). So the site
  * installs no Cloudflare tool.
  *
- * An app runs its own tool, so the version the rules check is the one that deploys. With
- * `cloudflare.config.ts`, that's `cf deploy --prebuilt`, which takes the Build Output that
- * SvelteKit's adapter wrote in `verify`, so `ship` never builds. With a wrangler config, it's
- * `wrangler deploy`. Either names its own files, so an app's `ship` names no folder.
+ * An app runs its own cf, so the version the rules check is the one that deploys. It runs
+ * `cf deploy --prebuilt`, which takes the Build Output that SvelteKit's adapter wrote in `verify`,
+ * so `ship` never builds. cf finds its own files, so an app's `ship` names no folder.
  */
 async function deploy(dir: string, folder: string | undefined): Promise<number> {
   const site = workerIn(dir);
@@ -125,8 +124,7 @@ async function deploy(dir: string, folder: string | undefined): Promise<number> 
       return 1;
     }
   }
-  const [tool, ...args] =
-    site.file === "cloudflare.config.ts" ? ["cf", "deploy", "--prebuilt"] : ["wrangler", "deploy"];
+  const [tool, ...args] = ["cf", "deploy", "--prebuilt"] as const;
   if (folder) {
     console.error(`craftz deploy: ${site.name} is an app, whose files ${tool} finds itself.`);
     return 1;

@@ -19,7 +19,7 @@ minimumReleaseAgeExclude:
 
 # @prose
 # Dependencies allowed to run install scripts. Both are native binaries: esbuild for the
-# build, and workerd for the local Cloudflare runtime, where an app installs wrangler.
+# build, and workerd for the local Cloudflare runtime, which an app's cf and adapter install.
 allowBuilds:
   esbuild: true
   workerd: true

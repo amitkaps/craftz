@@ -46,7 +46,7 @@ Two values are worked out from source, the browsers from browser-compat-data and
 
 [`tools-cf`](rules.md#tools-cf) holds `cf` to the reference's version, and `pnpm bump` moves it like any other library. The workerd it brings sets the Workers' compatibility date, so the bump reads that workerd from npm into [src/workerd.json](../src/workerd.json). A move also changes the date, so update craftz's own `cloudflare.config.ts` and the docs that show it.
 
-The tests can't call cf's commands, since they need a login, and a release can rename one. So after a cf moves, run `pnpm craftz status` and `pnpm craftz settings --check` on a site or two. Only base deploys with wrangler, so it's the one place a deploy is worth trying.
+The tests can't call cf's commands, since they need a login, and a release can rename one. So after a cf moves, run `pnpm craftz status` and `pnpm craftz settings --check` on a site or two. base is the one app, so `cf deploy --prebuilt --dry-run` there tries a deploy without uploading.
 
 ## Playwright
 

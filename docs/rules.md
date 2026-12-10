@@ -142,9 +142,8 @@ The shared tools are at the reference's exact versions, so a craftz release is w
 - [`tools-prose`]{#tools-prose}: `@amitkaps/prose` is an exact version, at least the reference's, where a repository has it.
 - [`tools-markz`]{#tools-markz}: `@amitkaps/markz` is an exact version, at least the reference's, where a repository has it.
 - [`tools-craftz`]{#tools-craftz}: `@amitkaps/craftz` is at craftz's own version, exactly, so a repository is checked against the rules it names.
-- [`tools-cf`]{#tools-cf}: `cf`, Cloudflare's new command line, is the reference's, where a repository has it. craftz runs it to write the Workers' settings, and an app's `craftz deploy` runs it, which replaces wrangler.
+- [`tools-cf`]{#tools-cf}: `cf`, Cloudflare's new command line, is the reference's, where a repository has it. craftz runs it to write the Workers' settings, and an app's `craftz deploy` runs it.
 - [`tools-beta`]{#tools-beta}: keep a pre-release pinned to an exact build, since an update must not move it. Only a library a repository [ignores](#tools-ignored) may be on one.
-- [`tools-wrangler`]{#tools-wrangler}: `wrangler` is the reference's, while a repository is still on it.
 - [`tools-publint`]{#tools-publint}: `publint` is the reference's, where a package has it.
 - [`tools-playwright`]{#tools-playwright}: `@playwright/test` is the reference's, where a repository has it. It's the version whose Chromium the Claude Code cloud image ships, so a session screenshots with no download.
 
@@ -174,7 +173,7 @@ export default {
 
 Only rules a tool can block can be held. A hold on any other rule fails `craftz check`.
 
-- **Holdable:** `tools-node`, `tools-pnpm`, `tools-types-node`, `tools-vite-plus`, `tools-typescript`, `tools-prose`, `tools-markz`, `tools-cf`, `tools-wrangler`, `tools-publint`, `tools-playwright`, `tools-tsconfig` and `cloudflare-config`.
+- **Holdable:** `tools-node`, `tools-pnpm`, `tools-types-node`, `tools-vite-plus`, `tools-typescript`, `tools-prose`, `tools-markz`, `tools-cf`, `tools-publint`, `tools-playwright` and `tools-tsconfig`.
 
 Hold for what a tool can't do, never for a preference. A hold whose rule stops drifting fails `check` until it's removed. A library no rule names is [ignored](#tools-ignored) instead.
 
@@ -227,7 +226,7 @@ A script removes what it wrote when it ends, like a temporary folder or a clone,
 
 A site deploys to a Cloudflare Worker with static assets, which builds and deploys each merge to `main`.
 
-- [`cloudflare-config`]{#cloudflare-config}: a site deploys with `cloudflare.config.ts`, written as cf's config is, `export default { worker: {…} }`, with no import. It holds the Worker's name and domains. It names no folder, since cf 1.0's config leaves the files to the build.
+- [`cloudflare-config`]{#cloudflare-config}: a site deploys with `cloudflare.config.ts`, written as cf's config is, `export default { worker: {…} }`, with no import. It holds the Worker's name and domains. It names no folder, since cf 1.0's config leaves the files to the build. A `wrangler.toml` or `wrangler.jsonc` drifts, beside it or in its place, since craftz deploys only with cf.
 - [`cloudflare-site`]{#cloudflare-site}: a static site's Worker sets the compatibility date of the reference's cf, and `workersDev` and `previewUrls` to false, so it answers only on its domain. A config that still names its folder as `assets.directory` drifts, and the fix moves it to `ship`. The fix writes what differs.
 - **Deploys.** Workers Builds runs `verify` and then `ship`, with the API token the Worker's build settings name. There's no deploy step in GitHub Actions, and no secret in the repository.
 - **The Worker's settings** are the same on every Worker. craftz's `align` writes them, and `craftz settings --check` reads them. Only connecting the Worker to its repository is done in Cloudflare's dashboard.
@@ -265,7 +264,7 @@ A site with an `index.html` serves `dist`, and a SvelteKit app with the static a
 
 ### An app
 
-A site that needs code on the server starts from base, the SvelteKit starter repository, with `adapter-cloudflare`. A repository with the adapter is an app, since the adapter supplies the Worker's code, so its `cloudflare.config.ts` has no `entrypoint`. The adapter writes cf's Build Output in `verify`, and `ship` is `craftz deploy`, which runs `cf deploy --prebuilt` on it. Until it moves, base holds `cloudflare-config` and deploys with `wrangler.toml`, which `craftz deploy` runs `wrangler deploy` for. Its `check` runs `wrangler types`.
+A site that needs code on the server starts from base, the SvelteKit starter repository, with `adapter-cloudflare`. A repository with the adapter is an app, since the adapter supplies the Worker's code, so its `cloudflare.config.ts` has no `entrypoint`. The adapter writes cf's Build Output in `verify`, and `ship` is `craftz deploy`, which runs `cf deploy --prebuilt` on it. The app installs cf, since `craftz deploy` runs its own, and `svelte-kit sync` writes the Worker's types from the config.
 
 ### Internal sites
 

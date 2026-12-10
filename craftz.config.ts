@@ -5,7 +5,7 @@
  */
 export default {
   codeHealth: {
-    complexity: { target: 20, over: { 20: 1 } },
+    complexity: { target: 20, over: { 20: 0 } },
     functionLoc: { target: 50, over: { 50: 11, 100: 1 } },
     depth: { target: 4, over: { 4: 0 } },
     params: { target: 4, over: { 4: 4 } },
