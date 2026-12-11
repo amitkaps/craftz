@@ -282,9 +282,9 @@ export function slowestIn(log: string, start: string): Verified["slowest"] {
   return slowest;
 }
 
-/** What the `Verify` step took in the latest CI run that passed, which is a pull request's since
- *  CI doesn't run on a push to `main`, or `undefined` when
- *  there's none or GitHub can't be read. A log that can't be read leaves out the slowest step. */
+/** What the `Verify` step took in the latest pull request's CI run that passed, or `undefined`
+ *  when there's none or GitHub can't be read. A run on a push to `main` only warms the cache, so
+ *  it's left out. A log that can't be read leaves out the slowest step. */
 export function verifyTook(repo: string): Verified | undefined {
   try {
     const [run] = JSON.parse(

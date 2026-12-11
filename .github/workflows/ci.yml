@@ -4,10 +4,11 @@
 # Checks every pull request with `pnpm run verify`, the script a site's deploy and a package's
 # release run first too. The job is named `ci`, the check that branch protection requires.
 #
-# It doesn't run again on a push to `main`. The ruleset needs the branch up to date, so the merge
-# is the tree this run checked, and the deploy or the release runs `verify` on it again. It
-# doesn't deploy or release, and it's the same in every repository, so what a repository adds
-# goes in `verify`.
+# It runs again on a push to `main`, only so the task cache it saves is there for the next pull
+# request. GitHub gives a pull request's run the caches saved on its own branch and on `main`, and
+# never another pull request's. So with no run on `main`, each pull request's first run started
+# cold, and replayed nothing. It doesn't deploy or release, and it's the same in every repository,
+# so what a repository adds goes in `verify`.
 #
 # The job and its `verify` step each have a time limit, where GitHub's own is six hours. A limit
 # guards against a hang, and it isn't `verify`'s target.
@@ -17,6 +18,8 @@ name: CI
 
 on:
   pull_request:
+    branches: [main]
+  push:
     branches: [main]
 
 # A new push cancels the run before it.
@@ -51,7 +54,8 @@ jobs:
 
       # Vite+'s task cache, so a `test` or `build` whose files are unchanged replays, and Vitest's
       # own, keyed by content, so a test run that misses doesn't transform every module again.
-      # The key is new each run and restores the latest, since a cache can't be overwritten.
+      # The key is new each run and restores the latest, since a cache can't be overwritten. A pull
+      # request restores its own branch's latest, or else `main`'s.
       - name: Task cache
         uses: actions/cache@v6
         with:
