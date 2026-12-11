@@ -613,7 +613,7 @@ test("a chained verify moves to the all task, and the fix moves it once", () => 
   run: {
     cache: { scripts: false, tasks: true },
     tasks: {
-      checked: { command: "pnpm run check", cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"] } },
+      checked: { command: "pnpm run check", cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"], env: ["CRAFTZ_PACKED"] } },
       tested: { command: "pnpm run test", cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"] } },
       built: { command: "pnpm run build", cache: { input: [{ auto: true }, "!.prose/**"] } },
       all: { command: "true", cache: false, dependsOn: ["checked", "tested", "built", "site"] },

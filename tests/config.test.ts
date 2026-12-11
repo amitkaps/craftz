@@ -7,7 +7,7 @@
  */
 import { expect, test } from "vite-plus/test";
 import { exported, jsonc, valueAt } from "../src/config.ts";
-import { allOf, allRuns, withValues, withVerify } from "../src/edit.ts";
+import { allOf, allRuns, uncached, withCached, withValues, withVerify } from "../src/edit.ts";
 
 const VITE = `import { defineConfig } from "vite-plus";
 
@@ -52,7 +52,7 @@ test("the run block goes after the last key, with the comma it needs", () => {
   run: {
     cache: { scripts: false, tasks: true },
     tasks: {
-      checked: { command: "pnpm run check" },
+      checked: { command: "pnpm run check", cache: { env: ["CRAFTZ_PACKED"] } },
       all: { command: "true", cache: false, dependsOn: ["checked"] },
     },
   },`;
@@ -61,6 +61,34 @@ test("the run block goes after the last key, with the comma it needs", () => {
     `export default defineConfig({\n  test: {},${block}\n});\n`,
   );
   expect(withVerify(VITE, ["check"])).toBe(VITE);
+});
+
+test("a checked task cached its own way keeps its cache, and gains the variable a candidate sets", () => {
+  const own = `export default defineConfig({
+  run: {
+    cache: { scripts: false, tasks: true },
+    tasks: {
+      all: { command: "true", cache: false, dependsOn: ["checked"] },
+      checked: { command: "pnpm run check", cache: { input: ["src/**"], env: ["CI"] } },
+    },
+  },
+});
+`;
+  expect(uncached(own, ["check"])).toEqual([
+    [
+      ["run", "tasks", "checked", "cache", "env"],
+      ["CI", "CRAFTZ_PACKED"],
+    ],
+  ]);
+  const fixed = withCached(own, ["check"]);
+  expect(valueAt(fixed, ["run", "tasks", "checked", "cache"])).toEqual({
+    input: ["src/**"],
+    env: ["CI", "CRAFTZ_PACKED"],
+  });
+  expect(uncached(fixed, ["check"])).toEqual([]);
+  // An uncached task gets every variable, so it needs none named.
+  const off = own.replace(`cache: { input: ["src/**"], env: ["CI"] }`, "cache: false");
+  expect(uncached(off, ["check"])).toEqual([]);
 });
 
 test("a value is set through a literal in its way, and never through what the config works out", () => {
