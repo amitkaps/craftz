@@ -52,7 +52,8 @@ test("the run block goes after the last key, with the comma it needs", () => {
   run: {
     cache: { scripts: false, tasks: true },
     tasks: {
-      all: { command: "true", cache: false, dependsOn: ["check"] },
+      checked: { command: "pnpm run check" },
+      all: { command: "true", cache: false, dependsOn: ["checked"] },
     },
   },`;
   const bare = `export default defineConfig({\n  test: {}\n});\n`;
