@@ -52,6 +52,7 @@ import {
   titled,
   took,
   verifyCaughtUp,
+  writeSteps,
 } from "../src/pr.ts";
 import { type Check, failedCheck, stalledIn } from "../src/github.ts";
 import { type Pkg, here } from "../src/reference.ts";
@@ -836,3 +837,16 @@ test("a body given to a run that verify stopped opens the pull request a later r
   expect(pr("A change", "--body", "Why, better.").stderr).toBe("");
   expect(JSON.parse(readFileSync(sent, "utf8"))).toEqual({ body: "Why, better." });
 }, 30_000);
+
+test("pr writes the format and the generated files, and leaves the lint fixes to fix", () => {
+  expect(writeSteps("vp check --fix")).toEqual([["pnpm", "exec", "vp", "fmt"]]);
+  expect(writeSteps("vp check --fix && pnpm run outline && pnpm run rules-index")).toEqual([
+    ["pnpm", "exec", "vp", "fmt"],
+    ["pnpm", "run", "outline"],
+    ["pnpm", "run", "rules-index"],
+  ]);
+  // A fix that isn't the rule's runs whole, as `scripts-fix` reports it.
+  expect(writeSteps("eslint --fix && prettier -w .")).toEqual([["pnpm", "run", "fix"]]);
+  expect(writeSteps("vp check --fix && node gen.ts")).toEqual([["pnpm", "run", "fix"]]);
+  expect(writeSteps(undefined)).toEqual([]);
+});
