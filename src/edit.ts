@@ -155,10 +155,15 @@ export function withoutKey(text: string, path: string[]): string {
  * the `run` block after the config's last key. A config that already has a `run` block comes
  * back unchanged, so the task is added by hand.
  *
- * Only `test` and `build` are cached, as the tasks `tested` and `built`, since everything they
- * read is a file. `all`, `check` and `site` stay uncached, because a cached step replays its
- * output without running, and `prose build` and `craftz check` read the last commit and GitHub,
- * which the cache can't see. `verify` is what CI, `pr` and a release trust.
+ * `check`, `test` and `build` are cached, as the tasks `checked`, `tested` and `built`, since
+ * what they read is the working tree and the installed packages. The cache tracks each file and
+ * folder they read, so an edit, a new file or an upgrade runs them again. `check` is most of a
+ * large repository's `verify`, and a cache hit replays it in under a second.
+ *
+ * `site` stays uncached. `prose build` publishes the last commit, read with `git archive`, and
+ * stamps it with that commit and its tag, which the cache doesn't see. A new commit replayed the
+ * old site, stamped with the old commit. `all` runs nothing of its own. `verify` is what CI, `pr`
+ * and a release trust.
  */
 
 /** The scripts the config's `all` task depends on, or `undefined` without one. */
@@ -170,8 +175,8 @@ export function allOf(vite: string): string[] | undefined {
 /**
  * The scripts `all` runs, each as the task that runs it: the script's own name, or a task of the
  * repository's whose command is `pnpm run <script>`. A task can't share a script's name, so
- * `tested` and `built` are how `test` and `build` are cached, and `built` is also how `build`
- * waits for `check`. `undefined` without an `all` task.
+ * `checked`, `tested` and `built` are how `check`, `test` and `build` are cached. `undefined`
+ * without an `all` task.
  */
 export function allRuns(vite: string): string[] | undefined {
   const names = allOf(vite);
@@ -189,20 +194,22 @@ export function allRuns(vite: string): string[] | undefined {
 }
 
 // The cached scripts, and the task each is run as, since a task can't share a script's name.
-const CACHED: Record<string, string> = { test: "tested", build: "built" };
+const CACHED: Record<string, string> = { check: "checked", test: "tested", build: "built" };
 
-// What a cached task leaves out of its inputs: `.prose`, which `site` writes, `dist` for `tested`,
-// which `built` writes, and for a SvelteKit repository what `check` rewrites as they read it.
+// What a cached task leaves out of its inputs: `.prose`, which `site` writes, `dist` for `checked`
+// and `tested`, which `built` writes, and for a SvelteKit repository what `check` rewrites as they
+// read it.
 const left = (it: string, scripts: string[], kit: boolean): string[] => [
   ...(scripts.includes("site") ? ["!.prose/**"] : []),
-  ...(it === "test" && scripts.includes("build") ? ["!dist/**"] : []),
+  ...(it !== "build" && scripts.includes("build") ? ["!dist/**"] : []),
   ...(kit ? ["!.svelte-kit/**", "!node_modules/$app/**"] : []),
 ];
 
 /**
- * The `run` block whose `all` task runs these scripts, as a config's key, indented. `tested` and
- * `built` leave out what runs beside them: `.prose`, which `site` writes, and for `tested`, the
- * `dist` that `built` writes. A fresh checkout has neither, so a cache that counted them missed.
+ * The `run` block whose `all` task runs these scripts, as a config's key, indented. The cached
+ * tasks leave out what the steps beside them write. That's `.prose`, which `site` writes, and for
+ * `checked` and `tested`, the `dist` that `built` writes. A fresh checkout has neither, so a cache
+ * that counted them missed.
  */
 export const runBlock = (scripts: string[], kit = false): string => {
   const cached = scripts.filter((it) => CACHED[it]);
@@ -237,12 +244,12 @@ export function withVerify(vite: string, scripts: string[], kit = false): string
 /** @prose
  * # The cached form
  *
- * A repository whose `all` ran `test` and `build` as scripts is moved to the cached form. It gets
- * `run.cache`, the tasks `tested` and `built`, an uncached `all`, and `dependsOn` lists that name
- * the tasks.
+ * A repository whose `all` ran `check`, `test` or `build` as a script is moved to the cached
+ * form. It gets `run.cache`, the tasks `checked`, `tested` and `built`, an uncached `all`, and
+ * `dependsOn` lists that name the tasks.
  *
- * A task of the repository's own stays as it is, and so does a cache it set on `tested` or
- * `built`, since only it knows what they read. A `run` block that isn't plain values, or has no
+ * A task of the repository's own stays as it is, and so does a cache it set on a cached task,
+ * since only it knows what that task reads. A `run` block that isn't plain values, or has no
  * `all`, is left alone, so its check still drifts.
  */
 

@@ -613,9 +613,10 @@ test("a chained verify moves to the all task, and the fix moves it once", () => 
   run: {
     cache: { scripts: false, tasks: true },
     tasks: {
+      checked: { command: "pnpm run check", cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"] } },
       tested: { command: "pnpm run test", cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"] } },
       built: { command: "pnpm run build", cache: { input: [{ auto: true }, "!.prose/**"] } },
-      all: { command: "true", cache: false, dependsOn: ["check", "tested", "built", "site"] },
+      all: { command: "true", cache: false, dependsOn: ["checked", "tested", "built", "site"] },
     },
   },
 });`,
@@ -659,7 +660,7 @@ test("an all that runs test and build as scripts drifts, and the fix moves it to
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(drift()).toEqual([]);
   const after = vite();
-  expect(after).toContain('dependsOn: ["check", "tested", "built", "size", "site"]');
+  expect(after).toContain('dependsOn: ["checked", "tested", "built", "size", "site"]');
   expect(after).toContain('size: { command: "pnpm run size", dependsOn: ["built"] }');
   expect(after).toContain('"!.prose/**", "!dist/**"');
 });
