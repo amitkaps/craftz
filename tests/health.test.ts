@@ -68,22 +68,31 @@ test("oxlint finds the places over each band, and a test file may be long", () =
   );
 });
 
-test("the files the lint leaves out are read as Vite+ reads the config, however it's written", () => {
-  const written = repository({
-    "vite.config.ts":
-      'const left = ["fixtures/**"];\nexport default { lint: { ignorePatterns: [...left, "public/**"] } };\n',
-  });
-  expect(lintIgnored(written)).toEqual(["fixtures/**", "public/**"]);
-  expect(lintIgnored(repository({}))).toEqual([]);
-  // A config function gets the mode `vp lint` passes it, so the list is the one it lints with.
-  const moded = repository({
-    "vite.config.ts": "export default ({ mode }) => ({ lint: { ignorePatterns: [mode] } });\n",
-  });
-  expect(lintIgnored(moded)).toEqual(["development"]);
-  // A config that can't load fails, rather than measure what its lint leaves out.
-  const broken = repository({ "vite.config.ts": 'import "./missing.ts";\nexport default {};\n' });
-  expect(lintIgnored(broken)).toMatch(/^vite.config.ts can't be loaded: /);
-});
+// Each read is a Node process that loads Vite+, four in all. That's a second and a half alone, and
+// beside `vp check` and the other tests in verify it passed Vitest's 5 seconds. So its limit is
+// set for what it does, as the code health test's is.
+test(
+  "the files the lint leaves out are read as Vite+ reads the config, however it's written",
+  {
+    timeout: 15_000,
+  },
+  () => {
+    const written = repository({
+      "vite.config.ts":
+        'const left = ["fixtures/**"];\nexport default { lint: { ignorePatterns: [...left, "public/**"] } };\n',
+    });
+    expect(lintIgnored(written)).toEqual(["fixtures/**", "public/**"]);
+    expect(lintIgnored(repository({}))).toEqual([]);
+    // A config function gets the mode `vp lint` passes it, so the list is the one it lints with.
+    const moded = repository({
+      "vite.config.ts": "export default ({ mode }) => ({ lint: { ignorePatterns: [mode] } });\n",
+    });
+    expect(lintIgnored(moded)).toEqual(["development"]);
+    // A config that can't load fails, rather than measure what its lint leaves out.
+    const broken = repository({ "vite.config.ts": 'import "./missing.ts";\nexport default {};\n' });
+    expect(lintIgnored(broken)).toMatch(/^vite.config.ts can't be loaded: /);
+  },
+);
 
 test("each band's count only goes down, and a count over it names each place", () => {
   const none = Object.fromEntries(MEASURES.map((it) => [it.name, { [it.target]: [] }]));
