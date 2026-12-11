@@ -6,9 +6,8 @@
  * a person and an agent take the same steps everywhere, from the version the repository installs.
  *
  * On `main`, it starts a branch named after the title ([A branch's name](#a-branchs-name)). It
- * runs `fix`, which writes the format and the repository's generated files, as
- * [`scripts-fix`](../docs/rules.md#scripts-fix) says. Then it commits what's changed, with the
- * title as the message, and merges in what the branch lacks from GitHub
+ * writes the format and the repository's generated files ([What it writes](#what-it-writes)).
+ * Then it commits what's changed, with the title as the message, and merges in what the branch lacks from GitHub
  * ([Catching up](#catching-up)).
  * It writes the outline, runs `verify`, pushes, opens the pull request and turns on auto-merge.
  * `verify` checks and doesn't write, so the outline is written here, for the agent working on
@@ -50,7 +49,8 @@ import {
   squashMerge,
   updateBranch,
 } from "./github.ts";
-import { capture } from "./reference.ts";
+import { capture, readPkg, steps } from "./reference.ts";
+import { standardScripts } from "./rules/scripts.ts";
 import { LABELS } from "./settings.ts";
 import { lowerHealth } from "./rules/tools.ts";
 import { quietly } from "./quietly.ts";
@@ -355,6 +355,34 @@ async function branchFor(title: string): Promise<{ branch: string; open: boolean
   return { branch: named, open: false };
 }
 
+/** @prose
+ * # What it writes
+ *
+ * Before it commits, `pr` writes what a commit needs, which is the format and the files the
+ * repository generates. It leaves out `fix`'s lint fixes, since `verify` lints the same tree again.
+ *
+ * So it runs `vp fmt` in place of `vp check --fix`, then each generator `fix` runs. `vp check
+ * --fix` lints with types, and `checked` does it again. In a large application that was 17 of
+ * `fix`'s 24 seconds, and the format 7. A lint error `fix` would have mended fails `verify`
+ * instead, and `pnpm run fix` mends it.
+ *
+ * A `fix` that isn't [`scripts-fix`](../docs/rules.md#scripts-fix)'s runs whole, since only the
+ * rule's form says which step is which. A repository without `fix` is one `scripts-required`
+ * reports, so `pr` doesn't stop on it too.
+ */
+/** The commands `pr` runs to write the format and the generated files, from the `fix` script. */
+export function writeSteps(fix: string | undefined): string[][] {
+  if (fix === undefined) return [];
+  const [start, ...rest] = steps(fix);
+  const generators = rest.map((it) => it.split(/\s+/));
+  const plain = generators.every(
+    ([pnpm, run, name, ...more]) => pnpm === "pnpm" && run === "run" && name && !more.length,
+  );
+  return start === standardScripts.fix && plain
+    ? [["pnpm", "exec", "vp", "fmt"], ...generators]
+    : [["pnpm", "run", "fix"]];
+}
+
 /** Opens the pull request for what's in the working tree, and waits for it with `--wait`. */
 export async function pr(given: Parsed): Promise<void> {
   const title = titleOf(given);
@@ -366,8 +394,7 @@ export async function pr(given: Parsed): Promise<void> {
   // A conflict left by the last run is still in the tree, and `add --all` would commit its markers.
   const left = unresolved();
   if (left.length) fail(conflictAdvice(left));
-  // A repository without `fix` is one `scripts-required` reports, so `pr` doesn't stop on it too.
-  step("pnpm", "run", "--if-present", "fix");
+  for (const [command, ...args] of writeSteps(readPkg(".").scripts?.fix)) step(command!, ...args);
   lowerHealth(".");
   if (output("git", "status", "--porcelain")) {
     step("git", "add", "--all");
