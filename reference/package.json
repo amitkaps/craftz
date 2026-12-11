@@ -22,8 +22,8 @@
     "@amitkaps/markz": "0.10.0",
     "@amitkaps/prose": "0.15.0",
     "@playwright/test": "1.63.0",
-    "@types/node": "26.6.11",
-    "cf": "1.0.0",
+    "@types/node": "26.6.12",
+    "cf": "1.1.0",
     "publint": "0.3.25",
     "typescript": "7.0.2",
     "vite-plus": "1.10.0"
@@ -31,7 +31,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.28.0",
+      "version": "12.29.0",
       "onFail": "download"
     },
     "runtime": {
@@ -43,5 +43,5 @@
   "engines": {
     "node": ">=26.15.0"
   },
-  "packageManager": "pnpm@12.28.0"
+  "packageManager": "pnpm@12.29.0"
 }
