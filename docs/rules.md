@@ -285,13 +285,13 @@ Every `main` takes changes the same way. Work happens in a pull request, `ci` pa
 
 GitHub Actions runs one job, `ci`, on each pull request. A repository with browser tests adds `browser`, and a package adds `label`.
 
-- **`ci`** installs with a frozen lockfile, restores Vite+'s task cache and Vitest's module cache, and runs `pnpm run verify`. It doesn't run again on `main`, since the merge is the tree `ci` passed.
+- **`ci`** installs with a frozen lockfile, restores Vite+'s task cache and Vitest's module cache, and runs `pnpm run verify`. It runs again on each push to `main`, so the next pull request restores `main`'s task cache, since GitHub never gives it another pull request's.
 - **`label`**, in a package, checks the pull request has one [release-notes label](#release-notes), and runs again when a label changes.
 - **`verify` takes 30 seconds or less on CI.** A repository with more to check makes its checks faster, not the target larger. One over passes, `craftz status` notes it, and the lessons say why it stays over. The step stops at 8 minutes and the job at 10. The stop guards against a hang and isn't the target. A change that reaches every test runs them beside `check` and `build` on two cores, so the stop sits above that run, with room for a run that misses the cache.
 - **`browser`** runs `pnpm run test:browser` once for each merge to `main`, and by hand with `workflow_dispatch`. A package also calls it from its release, so a browser break stops the release. It installs only Chromium's headless shell, and runs `@playwright/test` at [the reference's version](#tools-playwright). Its target is 2 minutes. The step stops at 8 minutes and the job at 10, above a broad change's run, as for `verify`.
 - **A failed `browser` run is fixed before the next change.** `craftz status` and `pnpm gone` say how the latest run on `main` ended. Where it isn't fixed, write down why.
 
-**Ruled out.** `ubuntu-slim`, which runs four times slower. Moving slow tests to a nightly run, since a regression would show a day late. Requiring `browser` before a merge, until a repository's suite is steady under two minutes with no flaky run. Running `browser` on a pull request, since `workflow_dispatch` does that.
+**Ruled out.** `ubuntu-slim`, which runs four times slower. Moving slow tests to a nightly run, since a regression would show a day late. Requiring `browser` before a merge, until a repository's suite is steady under two minutes with no flaky run. Running `browser` on a pull request, since `workflow_dispatch` does that. Vite+'s remote cache, for now, since it's experimental, shares between CI runs but not yet with a laptop, and its reference server can't serve a private repository.
 
 ## Releases
 
