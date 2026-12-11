@@ -87,7 +87,7 @@ export default defineConfig({
       all: { command: "true", cache: false, dependsOn: ["checked", "tested", "built", "site"] },
       checked: {
         command: "pnpm run check",
-        cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"] },
+        cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"], env: ["CRAFTZ_PACKED"] },
       },
     },
   },

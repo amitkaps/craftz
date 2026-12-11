@@ -50,7 +50,7 @@ const compared = (value: unknown): string | undefined =>
 
 // Lists a repository may add to, like the plugins its own lint rules need. The rule asks that its
 // entries are there, and the fix keeps what else the list holds.
-const ADDITIVE = ["lint.plugins", "test.exclude"];
+const ADDITIVE = ["lint.plugins", "test.exclude", "run.tasks.checked.cache.env"];
 
 // What a path's value is to be, by what the config has. An additive list is the config's own with
 // the missing entries after it, or nothing where it holds them all.
@@ -196,6 +196,11 @@ export function allRuns(vite: string): string[] | undefined {
 // The cached scripts, and the task each is run as, since a task can't share a script's name.
 const CACHED: Record<string, string> = { check: "checked", test: "tested", build: "built" };
 
+// The variables a cached task reads, by its script. Vite+ passes a task only the variables its
+// cache names, and `align --candidate` sets `CRAFTZ_PACKED` so `check` passes a packed craftz.
+// They're in the fingerprint, so a candidate's pass never replays as a release's.
+const ENV: Record<string, string[]> = { check: ["CRAFTZ_PACKED"] };
+
 // What a cached task leaves out of its inputs: `.prose`, which `site` writes, `dist` for `checked`
 // and `tested`, which `built` writes, and for a SvelteKit repository what `check` rewrites as they
 // read it.
@@ -215,9 +220,14 @@ export const runBlock = (scripts: string[], kit = false): string => {
   const cached = scripts.filter((it) => CACHED[it]);
   const tasks = cached.map((it) => {
     const input = left(it, scripts, kit);
-    const cache = input.length
-      ? `, cache: { input: [{ auto: true }, ${input.map((i) => JSON.stringify(i)).join(", ")}] }`
-      : "";
+    const env = ENV[it];
+    const keys = [
+      ...(input.length
+        ? [`input: [{ auto: true }, ${input.map((i) => JSON.stringify(i)).join(", ")}]`]
+        : []),
+      ...(env ? [`env: ${JSON.stringify(env)}`] : []),
+    ];
+    const cache = keys.length ? `, cache: { ${keys.join(", ")} }` : "";
     return `      ${CACHED[it]}: { command: "pnpm run ${it}"${cache} },\n`;
   });
   const names = scripts.map((it) => JSON.stringify(CACHED[it] ?? it)).join(", ");
@@ -276,11 +286,16 @@ function cachedValues(vite: string, scripts: string[], kit: boolean): Config | u
     const command = own(task).command;
     if (command !== undefined && command !== `pnpm run ${script}`) continue;
     const input = left(script, scripts, kit);
+    const mine = own(task).cache;
+    const env = ENV[script];
+    const cache = {
+      ...(input.length && mine === undefined ? { input: [{ auto: true }, ...input] } : {}),
+      // A task the repository caches its own way still reads what craftz passes it.
+      ...(env && mine !== false ? { env } : {}),
+    };
     tasks[task] = {
       command: `pnpm run ${script}`,
-      ...(input.length && own(task).cache === undefined
-        ? { cache: { input: [{ auto: true }, ...input] } }
-        : {}),
+      ...(Object.keys(cache).length ? { cache } : {}),
     };
   }
   tasks["all"] = { cache: false, dependsOn: renamed(names) ?? names };
