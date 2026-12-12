@@ -6,6 +6,10 @@ This is a package's plan, of what craftz itself does next. Each repository moves
 
 ## Next, in order
 
+- [ ] **Verify on the laptop in a repository that isn't a package**, as [CI](rules.md#ci) says, so `pnpm pr` merges and ends on `main` and an agent never holds an open branch.
+  - [ ] `pr` posts `ci` on the commit `verify` passed, waits for the merge and ends on `main`, merging `main` in again where it moved. `align` posts the same way.
+  - [ ] The ruleset takes `ci` from any source outside a package, `github-ci` deletes `ci.yml` there, and `craftz settings` writes it.
+  - [ ] `gone`, `status` and `wait` say a pull request with no `ci` needs `pnpm pr` on its branch, and `AGENTS.md` drops the open-branch lines there.
 - [ ] **Run `fix` when `pnpm pr --wait` updates a branch**, as align does, since an update on GitHub runs none and a record `main` lowered fails CI. The checkout may hold the next change, so it merges in a worktree of its own.
 - [ ] **Add `no-unsafe-type-assertion` to [`tools-lint`](rules.md#tools-lint).** A private application holds it, and it flags 175 places in craftz, 55 in markz and 15 in prose. Each is a cast of data read from JSON, a file or GitHub, which a parse where it comes in replaces. `api` and `readJson` return `unknown` now, so each cast is at its call.
 
