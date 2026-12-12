@@ -44,7 +44,7 @@ import { checkSettings, writeSettings } from "./apply.ts";
 import { catchUp } from "./gone.ts";
 // `pnpm pr`'s merge of `main`, named apart from `gone`'s `catchUp`, which pulls a checkout.
 import { catchUp as mergeMain } from "./pr.ts";
-import { type Check, failedCheck } from "./github.ts";
+import { type Check, failedCheck, postVerified } from "./github.ts";
 import { fixFiles } from "./rules.ts";
 import { heldIn } from "./rules/shared.ts";
 import {
@@ -52,6 +52,7 @@ import {
   OWNER,
   TOOLS,
   capture,
+  ciOnLaptop,
   graduated,
   isPrerelease,
   onMain,
@@ -544,6 +545,14 @@ async function open(state: State): Promise<void> {
   }
   await sh(dir, log, "gh", "pr", "merge", "align", "--auto", "--squash");
   state.pr = url.trim();
+  if (ciOnLaptop(pkg)) await postAligned(state);
+}
+
+/** Posts `ci` on the clone's `HEAD`, which `verify` passed, in a repository that isn't a package,
+ *  as `pnpm pr` does ([pr.ts](pr.ts#verified-on-the-laptop)). */
+async function postAligned(state: State): Promise<void> {
+  const sha = (await sh(state.dir, state.log, "git", "rev-parse", "HEAD")).trim();
+  postVerified(sha, "verify passed on the laptop, in pnpm align", { cwd: state.dir });
 }
 
 /** @prose
@@ -624,9 +633,14 @@ async function updateAlign(state: State, url: string): Promise<void> {
   await sh(dir, log, "git", "add", "-A");
   if ((await sh(dir, log, "git", "status", "--porcelain")).trim())
     await sh(dir, log, "git", "commit", "--quiet", "-m", "Run fix on main's changes");
+  // Outside a package, `verify` is CI, so it runs again on what merged in before it's posted.
+  const laptop = ciOnLaptop(readPkg(dir));
+  if (laptop) await sh(dir, log, "pnpm", "run", "verify");
   // A pull request that merged meanwhile would have its branch pushed again, so it's asked first.
   const { stdout } = await run("gh", ["pr", "view", url, "--json", "state", "-q", ".state"]);
-  if (stdout.trim() === "OPEN") await sh(dir, log, "git", "push", "--quiet", "origin", "align");
+  if (stdout.trim() !== "OPEN") return;
+  await sh(dir, log, "git", "push", "--quiet", "origin", "align");
+  if (laptop) await postAligned(state);
 }
 
 async function merge(state: State): Promise<string | undefined> {

@@ -28,7 +28,9 @@
  *
  * `--body <text>` is the description ([The description](#the-description)). `--wait` waits for
  * the merge, then switches to `main`, pulls, and deletes the branch. Without it, `pr` returns once
- * the pull request is open, so the next change can start while CI runs. A session's last change takes `--wait`, to end on `main`.
+ * the pull request is open, so the next change can start while CI runs. A session's last change
+ * takes `--wait`, to end on `main`. A repository that isn't a package always waits, since its `ci`
+ * is the `verify` that `pr` ran ([Verified on the laptop](#verified-on-the-laptop)).
  * It stops before pushing a branch that has nothing new for `main`, as
  * [Nothing new](#nothing-new) says.
  */
@@ -46,10 +48,11 @@ import {
   openPulls,
   pullFrom,
   pullNumber,
+  postVerified,
   squashMerge,
   updateBranch,
 } from "./github.ts";
-import { capture, readPkg, steps } from "./reference.ts";
+import { capture, ciOnLaptop, readPkg, steps } from "./reference.ts";
 import { standardScripts } from "./rules/scripts.ts";
 import { LABELS } from "./settings.ts";
 import { lowerHealth } from "./rules/tools.ts";
@@ -403,22 +406,56 @@ export async function pr(given: Parsed): Promise<void> {
   step("git", "fetch", "--quiet", "origin", "main");
   if (!newOnMain()) fail(`${branch} has nothing that isn't on main.`);
 
-  let verifying = 0;
+  const laptop = ciOnLaptop(readPkg("."));
+  let passed = verifyAndPush(branch, open, laptop);
+  const opened = openPull(branch, title, body, label);
+  console.log(`${opened.url}, after verify took ${took(passed.ms)}`);
+  if (!laptop) {
+    if (given.flag("wait")) await merged(branch, opened.number, opened.url);
+    return;
+  }
+  const post = (): void =>
+    onGitHub(() => postVerified(passed.sha, `verify passed on the laptop in ${took(passed.ms)}`));
+  post();
+  await merged(branch, opened.number, opened.url, () => {
+    console.log(`main moved, so it's merged in, and verify runs again.`);
+    passed = verifyAndPush(branch, true, laptop);
+    post();
+  });
+}
+
+/** Runs `verify` on `branch` once it's caught up with GitHub, and pushes it. Returns the commit
+ *  that passed and how long `verify` took. `own` is a branch GitHub has a copy of, to merge too. */
+function verifyAndPush(branch: string, own: boolean, laptop: boolean): { sha: string; ms: number } {
+  let ms = 0;
+  let sha = "";
   const conflict = verifyCaughtUp(
     () => {
       writeOutline();
       const started = Date.now();
+      sha = output("git", "rev-parse", "HEAD");
       quietly(["pnpm", "run", "verify"]);
-      verifying += Date.now() - started;
+      ms += Date.now() - started;
+      const moved = laptop && movedBy(sha);
+      if (moved) fail(moved);
     },
     ".",
-    open ? branch : undefined,
+    own ? branch : undefined,
   );
   if (conflict) fail(conflictAdvice(conflict.conflicts, conflict.from));
   step("git", "push", "--quiet", "--set-upstream", "origin", branch);
+  return { sha, ms };
+}
 
-  // A failed call says so in a line. A pull request that opened but couldn't be labelled is
-  // labelled again by the next run, which finds it open.
+/** Opens the pull request from `branch`, or updates the open one, and turns on auto-merge. A
+ *  failed call says so in a line. A pull request that opened but couldn't be labelled is labelled
+ *  again by the next run, which finds it open. */
+function openPull(
+  branch: string,
+  title: string,
+  body: string | undefined,
+  label: string | undefined,
+): { number: number; url: string } {
   const opened = onGitHub(() => {
     const existing = pullFrom(branch);
     if (existing?.state !== "OPEN") {
@@ -429,8 +466,36 @@ export async function pr(given: Parsed): Promise<void> {
     return existing;
   });
   onGitHub(() => autoMerge(opened.number));
-  console.log(`${opened.url}, after verify took ${took(verifying)}`);
-  if (given.flag("wait")) await merged(branch, opened.number, opened.url);
+  return opened;
+}
+
+/** @prose
+ * # Verified on the laptop
+ *
+ * In a repository that isn't a package, `ci` is the `verify` that `pr` runs, as
+ * [CI](../docs/rules.md#ci) says. So `pr` posts a `ci` status on the commit `verify` passed, and
+ * waits the seconds GitHub takes to merge it. It ends on `main`, so an agent never holds a branch.
+ *
+ * The status names a commit, so `pr` stops where `verify` moved `HEAD` or left the tree changed.
+ * The commit would then differ from what passed.
+ *
+ * Where `main` moves before the merge, the pull request falls behind. GitHub's "update branch"
+ * would make a commit nothing verified, so `pr` merges `main` in itself, runs `verify` again,
+ * pushes and posts again. A package's `ci` runs on GitHub Actions instead, since what it publishes
+ * is built from what was pushed.
+ */
+/** What `verify` changed in `dir`, the checkout it ran on from `verified`, as a reason to stop, or
+ *  nothing. `ci` posted on a commit that isn't what passed would let it merge unverified. */
+export function movedBy(verified: string, dir = "."): string | undefined {
+  const now = capture("git", ["rev-parse", "HEAD"], dir).trim();
+  if (now !== verified) {
+    return `HEAD moved from ${verified.slice(0, 7)} while verify ran, so what passed isn't what's committed. Run pnpm pr again.`;
+  }
+  const left = capture("git", ["status", "--porcelain"], dir).trim();
+  if (left) {
+    return `verify left changes in the tree:\n${left}\nCommit them, or stop verify writing them, and run pnpm pr again.`;
+  }
+  return undefined;
 }
 
 /** @prose
@@ -636,16 +701,21 @@ export function timingOf(pr: State, updates = 0): string {
     .join(", ");
 }
 
-async function landed(number: number, url: string): Promise<string> {
+async function landed(number: number, url: string, behind?: () => void): Promise<string> {
   let updates = 0;
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    // A pull request verified on the laptop merges within seconds of its `ci`, so it's asked sooner.
+    await new Promise((resolve) => setTimeout(resolve, behind ? 2_000 : 10_000));
     const now = pullNumber(number);
     const pr = { ...now, statusCheckRollup: checksOn(now.headRefOid) };
     const next = nextOf(pr);
     if (next === "merged") return timingOf(pr, updates);
     if (next === "closed") fail(`${url} was closed without merging.`);
-    if (next === "update") {
+    if (next === "update" && behind) {
+      // GitHub's update would make a commit nothing verified, so `main` is merged in here.
+      behind();
+      updates++;
+    } else if (next === "update") {
       try {
         updateBranch(number);
         updates++;
@@ -668,8 +738,13 @@ async function landed(number: number, url: string): Promise<string> {
   }
 }
 
-async function merged(branch: string, number: number, url: string): Promise<void> {
-  const timing = await landed(number, url);
+async function merged(
+  branch: string,
+  number: number,
+  url: string,
+  behind?: () => void,
+): Promise<void> {
+  const timing = await landed(number, url, behind);
   console.log(timing ? `Merged, ${timing}.` : "Merged.");
   const elsewhere = mainElsewhere();
   if (elsewhere) {

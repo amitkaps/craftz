@@ -103,6 +103,10 @@ export type Pkg = {
   craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
 };
 
+/** Whether a repository's `ci` is the `verify` that `pnpm pr` runs on the laptop, as it is in any
+ *  repository that isn't a package. */
+export const ciOnLaptop = (pkg: Pkg): boolean => pkg.private === true;
+
 export const standard = JSON.parse(read(join(here, "package.json"))) as Pkg;
 
 export const nodeMajor = /\d+/.exec(standard.engines?.node ?? "")?.[0];

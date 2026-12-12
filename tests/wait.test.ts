@@ -73,6 +73,20 @@ test.each([
   expect(words).toContain("git stash --include-untracked");
 });
 
+// Outside a package only `pnpm pr` posts `ci`, a moment after it pushes.
+test("outside a package, a pull request with no ci wakes the agent the second time, to run pr", async () => {
+  const bare = pull({ laptop: true, mergeStateStatus: "BLOCKED" });
+  const outcome = await watch(pull(), github(bare));
+  expect(outcome).toMatchObject({ kind: "needs", what: "unverified" });
+  expect(outcome.kind === "needs" && outcome.words).toContain("has no ci");
+  expect(outcome.kind === "needs" && outcome.words).toContain("pnpm pr --title 'The change'");
+  const posted = pull({ laptop: true, mergeStateStatus: "CLEAN", checks: passed });
+  const merged = pull({ state: "MERGED" });
+  expect(await watch(pull(), github(bare, posted, merged))).toMatchObject({ kind: "merged" });
+  // A package's waits for GitHub Actions to start its `ci`.
+  expect(await watch(pull(), github(pull(), pull(), merged))).toMatchObject({ kind: "merged" });
+});
+
 // A pull request reads as behind its own merge for a moment, and one being merged by hand as ready.
 test("one reading of behind, or of ready with auto-merge off, wakes nobody", async () => {
   const it = github(
