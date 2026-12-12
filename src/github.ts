@@ -234,6 +234,17 @@ export const squashMerge = (number: number): void => {
   api("PUT", `repos/{repo}/pulls/${number}/merge`, { merge_method: "squash" });
 };
 
+/** Posts the `ci` status a repository that isn't a package takes, as passed on `sha`, the commit
+ *  `verify` passed on the laptop. The commit must be on GitHub first. */
+export function postVerified(sha: string, description: string, where: Where = {}): void {
+  api(
+    "POST",
+    `repos/{repo}/statuses/${sha}`,
+    { state: "success", context: "ci", description },
+    where,
+  );
+}
+
 /** Starts a workflow run again, as `gh run rerun` does. */
 export const rerun = (id: number): void => {
   api("POST", `repos/{repo}/actions/runs/${id}/rerun`);
@@ -327,7 +338,9 @@ export function checksOn(sha: string): Check[] {
     ...statuses.map((status) => ({
       name: status.context,
       ...(states[status.state] ? { conclusion: states[status.state] } : {}),
+      // A status is posted once it's decided, so it starts and ends when it's posted.
       startedAt: status.created_at,
+      ...(states[status.state] ? { completedAt: status.created_at } : {}),
     })),
     ...stalled,
   ];

@@ -7,7 +7,7 @@
  */
 import { tmp } from "./temp.ts";
 import { expect, test } from "vite-plus/test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BROWSERS } from "../src/browsers.ts";
 import { COMPATIBILITY_DATE } from "../src/runtime.ts";
@@ -1144,15 +1144,33 @@ test("the reference is on no pre-release", () => {
   expect(Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""))).toEqual([]);
 });
 
-test("a package's ruleset requires label next to ci, and others only ci", () => {
-  const contexts = (pkg: Pkg) =>
-    rulesetFor(pkg)
-      .rules.flatMap(
-        (rule) => (rule.parameters?.["required_status_checks"] ?? []) as { context: string }[],
-      )
-      .map((check) => check.context);
-  expect(contexts({ name: "x" })).toEqual(["ci", "label"]);
-  expect(contexts({ private: true })).toEqual(["ci"]);
+test("a package's ruleset requires ci and label from Actions, and others ci from any source", () => {
+  const checks = (pkg: Pkg) =>
+    rulesetFor(pkg).rules.flatMap((rule) => rule.parameters?.["required_status_checks"] ?? []);
+  expect(checks({ name: "x" })).toEqual([
+    { context: "ci", integration_id: 15368 },
+    { context: "label", integration_id: 15368 },
+  ]);
+  expect(checks({ private: true })).toEqual([{ context: "ci" }]);
+});
+
+test("a repository that isn't a package has no CI workflow, and the fix deletes it", () => {
+  const dir = tmp("craftz-laptop-");
+  const ci = ".github/workflows/ci.yml";
+  const pkg = { private: true };
+  writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
+  mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+  writeFileSync(join(dir, ci), readFileSync(join(here, ci), "utf8"));
+  const rule = RULES.find((r) => r.id === "github-ci");
+  const repo = () =>
+    ({
+      pkg,
+      files: existsSync(join(dir, ci)) ? { [ci]: readFileSync(join(dir, ci), "utf8") } : {},
+    }) as unknown as Repo;
+  expect(rule?.check(repo())?.drift).toEqual([`has a ${ci}`]);
+  if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  expect(existsSync(join(dir, ci))).toBe(false);
+  expect(rule?.check(repo())?.drift).toEqual([]);
 });
 
 test("a tsconfig writes out the reference's options and its own include, and the fix writes it so", () => {

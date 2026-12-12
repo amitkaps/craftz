@@ -274,8 +274,8 @@ An internal site is one that Cloudflare Access covers, in a public repository or
 
 Every `main` takes changes the same way. Work happens in a pull request, `ci` passes on a branch up to date with `main`, and the pull request is squash-merged. [`pr`](usage.md#pr) brings a branch up to date, and [`gone`](usage.md#gone) says why one can't merge.
 
-- [`github-rules`]{#github-rules}: `main` has one ruleset, named `main`, from [.github/ruleset.json](../reference/.github/ruleset.json). It requires a pull request with no approvals and the `ci` check, and a package's `label` check too. It keeps history linear, blocks force pushes and deletion, and nobody bypasses it.
-- [`github-ci`]{#github-ci}: `.github/workflows/ci.yml` is [the reference's](../reference/.github/workflows/ci.yml), word for word, and there's no Dependabot. A step a repository adds goes in `verify`, so CI is the same everywhere. The fix writes it whole.
+- [`github-rules`]{#github-rules}: `main` has one ruleset, named `main`, from [.github/ruleset.json](../reference/.github/ruleset.json). It requires a pull request with no approvals and the `ci` check, and a package's `label` check too. In a package, `ci` comes from GitHub Actions. Elsewhere it comes from any source, since [`pnpm pr` posts it](#ci). It keeps history linear, blocks force pushes and deletion, and nobody bypasses it.
+- [`github-ci`]{#github-ci}: a package's `.github/workflows/ci.yml` is [the reference's](../reference/.github/workflows/ci.yml), word for word. Any other repository has none, since its `verify` runs on the laptop. No repository has Dependabot. A step a repository adds goes in `verify`, so CI is the same everywhere. The fix writes the workflow whole, or deletes it.
 - [`github-browser`]{#github-browser}: a repository with a `test:browser` script has [the reference's](../reference/.github/workflows/browser.yml) `.github/workflows/browser.yml`, word for word except its `on:` block. The fix keeps the repository's `on:`.
 - **Merge settings** are from [.github/settings.json](../reference/.github/settings.json): squash only, branches deleted once merged, auto-merge on and the topic `craftz`. `craftz settings` writes them and the ruleset, and `--check` reads them.
 
@@ -283,7 +283,9 @@ Every `main` takes changes the same way. Work happens in a pull request, `ci` pa
 
 ### CI
 
-GitHub Actions runs one job, `ci`, on each pull request. A repository with browser tests adds `browser`, and a package adds `label`.
+In a package, GitHub Actions runs one job, `ci`, on each pull request, and adds `label`. A repository with browser tests adds `browser`.
+
+- **Verified on the laptop.** In a repository that isn't a package, `ci` is the `verify` that `pnpm pr` runs. Once `verify` passes on a commit, with `HEAD` and the tree as they were when it started, `pr` pushes it and posts a commit status named `ci` on it. GitHub then merges it within seconds, and `pr` waits for that and ends on `main`, pulled. Where `main` moved first, `pr` merges it in, runs `verify` again and posts again. `align` posts the same way after its own `verify`. A commit nothing verified has no status, so it can't merge until `pnpm pr` runs on its branch. A package keeps CI on GitHub Actions, since what it publishes is built from what was pushed, and its pull requests stay open until CI passes.
 
 - **`ci`** installs with a frozen lockfile, restores Vite+'s task cache and Vitest's module cache, and runs `pnpm run verify`. It runs again on each push to `main`, so the next pull request restores `main`'s task cache, since GitHub never gives it another pull request's.
 - **`label`**, in a package, checks the pull request has one [release-notes label](#release-notes), and runs again when a label changes.
@@ -291,7 +293,7 @@ GitHub Actions runs one job, `ci`, on each pull request. A repository with brows
 - **`browser`** runs `pnpm run test:browser` once for each merge to `main`, and by hand with `workflow_dispatch`. A package also calls it from its release, so a browser break stops the release. It installs only Chromium's headless shell, and runs `@playwright/test` at [the reference's version](#tools-playwright). Its target is 2 minutes. The step stops at 8 minutes and the job at 10, above a broad change's run, as for `verify`.
 - **A failed `browser` run is fixed before the next change.** `craftz status` and `pnpm gone` say how the latest run on `main` ended. Where it isn't fixed, write down why.
 
-**Ruled out.** `ubuntu-slim`, which runs four times slower. Moving slow tests to a nightly run, since a regression would show a day late. Requiring `browser` before a merge, until a repository's suite is steady under two minutes with no flaky run. Running `browser` on a pull request, since `workflow_dispatch` does that. Vite+'s remote cache, for now, since it's experimental, shares between CI runs but not yet with a laptop, and its reference server can't serve a private repository.
+**Ruled out.** `ubuntu-slim`, which runs four times slower. Moving slow tests to a nightly run, since a regression would show a day late. Requiring `browser` before a merge, until a repository's suite is steady under two minutes with no flaky run. Running `browser` on a pull request, since `workflow_dispatch` does that. Deleting CI and the required check, since a commit nobody verified would then merge. Vite+'s remote cache, for now, since it's experimental, shares between CI runs but not yet with a laptop, and its reference server can't serve a private repository.
 
 ## Releases
 

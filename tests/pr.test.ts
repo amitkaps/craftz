@@ -50,6 +50,7 @@ import {
   startOn,
   timingOf,
   titled,
+  movedBy,
   took,
   verifyCaughtUp,
   writeSteps,
@@ -492,11 +493,11 @@ function branchBehindMain(): { dir: string; elsewhere: string; origin: string } 
   return { dir, elsewhere: clone("elsewhere"), origin };
 }
 
-const landOnMain = (elsewhere: string, file: string, text: string): void => {
+const landOnMain = (elsewhere: string, file: string, text: string, push = true): void => {
   writeFileSync(join(elsewhere, file), text);
   git(elsewhere, "add", "--all");
   git(elsewhere, "commit", "--quiet", "--message", `change ${file}`);
-  git(elsewhere, "push", "--quiet", "origin", "HEAD:main");
+  if (push) git(elsewhere, "push", "--quiet", "origin", "HEAD:main");
 };
 
 // A branch whose pull request, #1, squash-merged. GitHub keeps a pull request's head at
@@ -559,6 +560,16 @@ test("a reused name is left for a new one, with the commits and no upstream", ()
   // A branch with no upstream is renamed the same way.
   renameBranch("another", dir);
   expect(git(dir, "branch", "--show-current")).toBe("another");
+});
+
+test("ci is posted only on what verify passed: HEAD where it was, and nothing left in the tree", () => {
+  const { dir } = branchBehindMain();
+  const verified = git(dir, "rev-parse", "HEAD");
+  expect(movedBy(verified, dir)).toBeUndefined();
+  writeFileSync(join(dir, "a.txt"), "written by verify\n");
+  expect(movedBy(verified, dir)).toContain("verify left changes in the tree");
+  git(dir, "commit", "--quiet", "--all", "--message", "moved");
+  expect(movedBy(verified, dir)).toContain(`HEAD moved from ${verified.slice(0, 7)}`);
 });
 
 test("main has moved with no conflict: the branch is merged, not rebased", () => {
@@ -823,7 +834,8 @@ test("a body given to a run that verify stopped opens the pull request a later r
   const { dir } = branchBehindMain();
   git(dir, "switch", "--quiet", "main");
   const scripts = { verify: 'test "$VERIFY" = pass' };
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, scripts }));
+  // A package, whose pull request stays open for CI on GitHub.
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", scripts }));
   const cli = join(import.meta.dirname, "..", "src", "cli.ts");
   const pr = (...args: string[]) =>
     spawnSync(process.execPath, [cli, "pr", ...args], { cwd: dir, encoding: "utf8" });
@@ -837,6 +849,85 @@ test("a body given to a run that verify stopped opens the pull request a later r
   expect(pr("A change", "--body", "Why, better.").stderr).toBe("");
   expect(JSON.parse(readFileSync(sent, "utf8"))).toEqual({ body: "Why, better." });
 }, 30_000);
+
+// A `gh` for a repository that isn't a package. It reads its pull request as merged once `ci` is
+// posted, and before that as behind `main`, with `main` moved by the commit `elsewhere` has.
+function fakeLaptopGitHub(elsewhere: string, behind: boolean): string {
+  const bin = tmp("craftz-gh-");
+  const posted = join(bin, "posted");
+  const opened = join(bin, "opened");
+  const pull = (state: string, merged: string | null, mergeable: string) =>
+    JSON.stringify({
+      number: 1,
+      title: "A change",
+      state,
+      merged_at: merged,
+      mergeable_state: mergeable,
+      html_url: "https://github.com/o/r/pull/1",
+      head: { sha: "a", ref: "b" },
+    });
+  const open = pull("open", null, "behind");
+  const merged = pull("closed", "2026-01-01T00:00:00Z", "unknown");
+  const needed = behind ? 2 : 1;
+  writeFileSync(
+    join(bin, "gh"),
+    [
+      "#!/bin/sh",
+      'case "$*" in',
+      `  *--paginate*/pulls*) if test -f ${opened}; then echo '${open}'; fi ;;`,
+      "  *--paginate*) ;;",
+      `  *"--method POST "*/statuses/*) cat >> ${posted}; echo "$*" | sed 's/.*statuses.//; s/ .*//' >> ${posted}.sha; echo "{}" ;;`,
+      `  *"--method POST "*/pulls" --input -") cat > /dev/null; touch ${opened}; echo '${open}' ;;`,
+      `  *"--method GET "*/pulls/1) if test "$(wc -l < ${posted}.sha)" -ge ${needed}; then echo '${merged}'; else git -C ${elsewhere} push --quiet origin HEAD:main; echo '${open}'; fi ;;`,
+      '  *"--method GET"*) echo "[]" ;;',
+      '  *"--method PUT"*) cat > /dev/null; echo "{}" ;;',
+      "  *) exit 1 ;;",
+      "esac",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(join(bin, "gh"), 0o755);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  vi.stubEnv("TMPDIR", tmp("craftz-own-"));
+  onTestFinished(() => void vi.unstubAllEnvs());
+  return posted;
+}
+
+for (const behind of [false, true]) {
+  const how = behind ? "main moved, so it merges main in, verifies and posts again" : "main held";
+  test(`outside a package, pr posts ci on what verify passed, and ends on main: ${how}`, () => {
+    const { dir, elsewhere } = branchBehindMain();
+    landOnMain(elsewhere, "b.txt", "theirs\n", false);
+    const posted = fakeLaptopGitHub(elsewhere, behind);
+    git(dir, "switch", "--quiet", "main");
+    const scripts = { verify: "echo verified >> ../verified.log" };
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, scripts }));
+    const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+    const run = spawnSync(process.execPath, [cli, "pr", "A change"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    expect(git(dir, "branch", "--show-current")).toBe("main");
+    const shas = readFileSync(`${posted}.sha`, "utf8").trim().split("\n");
+    expect(shas).toHaveLength(behind ? 2 : 1);
+    // Each status is on a commit the branch had when it was pushed, the last on its head.
+    const head = git(dir, "rev-parse", "origin/a-change");
+    expect(shas.at(-1)).toBe(head);
+    expect(JSON.parse(readFileSync(posted, "utf8").split("}")[0] + "}")).toMatchObject({
+      state: "success",
+      context: "ci",
+    });
+    // Main merged in, as a commit with two parents, and never GitHub's update.
+    const parents = git(dir, "rev-list", "--parents", "-n", "1", head).split(" ");
+    expect(parents).toHaveLength(behind ? 3 : 2);
+    expect(
+      readFileSync(join(dir, "..", "verified.log"), "utf8")
+        .trim()
+        .split("\n"),
+    ).toHaveLength(behind ? 2 : 1);
+  }, 30_000);
+}
 
 test("pr writes the format and the generated files, and leaves the lint fixes to fix", () => {
   expect(writeSteps("vp check --fix")).toEqual([["pnpm", "exec", "vp", "fmt"]]);

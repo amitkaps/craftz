@@ -12,7 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OWNER, type Pkg, TOPIC, VERSIONS, gh, here, nodeMajor } from "./reference.ts";
+import { OWNER, type Pkg, TOPIC, VERSIONS, ciOnLaptop, gh, here, nodeMajor } from "./reference.ts";
 import type { BranchRule, Worker } from "./survey.ts";
 
 const json = (file: string): unknown => JSON.parse(readFileSync(join(here, file), "utf8"));
@@ -128,14 +128,18 @@ export function writeLabels(repo: string, wanted: readonly Label[]): void {
  *
  * A ruleset named `main`, from [.github/ruleset.json](../reference/.github/ruleset.json), created or
  * replaced, so writing twice changes nothing. Other rulesets are left alone. A package's also
- * requires `label`, the check its label workflow runs.
+ * requires `label`, the check its label workflow runs. Any other repository takes `ci` from any
+ * source, since `pnpm pr` posts it after `verify` passes on the laptop ([pr.ts](pr.ts#verified-on-the-laptop)).
  */
 export function rulesetFor(pkg: Pkg): { rules: BranchRule[] } {
   const set = json(".github/ruleset.json") as { rules: BranchRule[] };
-  if (pkg.private) return set;
   for (const rule of set.rules) {
-    const checks = rule.parameters?.["required_status_checks"] as { context: string }[] | undefined;
-    if (checks) checks.push({ ...checks[0], context: "label" });
+    const checks = rule.parameters?.["required_status_checks"] as
+      | { context: string; integration_id?: number }[]
+      | undefined;
+    if (!checks) continue;
+    if (ciOnLaptop(pkg)) rule.parameters!["required_status_checks"] = [{ context: "ci" }];
+    else checks.push({ ...checks[0]!, context: "label" });
   }
   return set;
 }

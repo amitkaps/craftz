@@ -74,7 +74,7 @@ import {
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { finding } from "@amitkaps/markz/rules";
-import { capture } from "./reference.ts";
+import { capture, ciOnLaptop, readPkg } from "./reference.ts";
 import { browserOnMain } from "./browser.ts";
 import { LABELS } from "./settings.ts";
 import { clear, cleared } from "./temp.ts";
@@ -223,7 +223,8 @@ function mergedIn(dir: string): { merged: Gone[]; kept: string[] } {
  * moves it on. So nobody has to watch a pull request to find out.
  *
  * It may have a conflict with `main` or a failed check, or be behind `main`, and none of those
- * clears on its own. With none of them, it's still on its way, and the next `pnpm pr` waits for it.
+ * clears on its own. Outside a package, it may have no `ci`, since only `pnpm pr` posts one, as
+ * [pr.ts](pr.ts#verified-on-the-laptop) says. With none of them, it's still on its way, and the next `pnpm pr` waits for it.
  * A draft never merges, so it says that, and never to run `pr`, which turns auto-merge on.
  *
  * Whoever reads this may have started the next change on the branch, uncommitted, as `AGENTS.md`
@@ -252,6 +253,7 @@ export const ASIDE =
 export function unmerged(
   pr: Pick<Pull, "number" | "title" | "headRefName" | "mergeStateStatus" | "labels" | "draft">,
   checks: Check[],
+  laptop = false,
 ): string {
   const it = `#${pr.number}`;
   const conflicts = pr.mergeStateStatus === "DIRTY";
@@ -274,6 +276,9 @@ export function unmerged(
   }
   if (check) {
     return `${failed.name ?? "A check"} failed on ${it}. ${ASIDE} Fix it, then run ${again(pr)}.`;
+  }
+  if (laptop && !checks.some((each) => each.name === "ci")) {
+    return `${it} has no ci, since nothing verified its last commit, so it can't merge. ${ASIDE} Run ${again(pr)} on ${pr.headRefName}, which verifies it, posts ci and merges it.`;
   }
   if (pr.mergeStateStatus === "BEHIND") {
     return `${it} is behind main, so it can't merge. ${ASIDE} Run ${again(pr)}.`;
@@ -338,7 +343,7 @@ function mergeReady(branch: string): string | undefined {
       }
       return restarted(pr, stalled, refused);
     }
-    return unmerged(pr, checks);
+    return unmerged(pr, checks, ciOnLaptop(readPkg(".")));
   } catch (error) {
     return `#${pr.number} hasn't merged yet, and its checks weren't read. ${(error as Error).message}`;
   }
