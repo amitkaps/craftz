@@ -1,8 +1,8 @@
 # @prose
 # # Browser checks
 #
-# Runs a repository's browser checks, `pnpm run test:browser`. It's a workflow beside `ci.yml`, so
-# `ci` stays the same in every repository and finishes first. The `main` ruleset doesn't require it.
+# Runs a repository's browser checks, `pnpm run test:browser`. It's a workflow of its own, so `ci`
+# stays the same in every repository and finishes first. The `main` ruleset doesn't require it.
 # `craftz status` and `pnpm gone` say how the latest run ended, and a failed run keeps its
 # Playwright report for a week, to open the trace.
 #
