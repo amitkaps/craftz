@@ -253,6 +253,14 @@ test("a merge says what CI took, the runs a fall behind added, and the wait afte
   expect(timingOf(pr)).toBe("CI took 45s, merged 12m 0s after it passed");
   expect(timingOf(pr, 1)).toBe("CI took 45s, ran 2 times, merged 12m 0s after it passed");
   expect(timingOf({ ...pr, mergedAt: undefined, statusCheckRollup: [] })).toBe("");
+  // Outside a package, `ci` is a status `pr` posts, which takes no time, and a check the ruleset
+  // doesn't require may finish after the merge.
+  const posted = {
+    ...pr,
+    mergedAt: "2026-10-24T12:00:52Z",
+    statusCheckRollup: [check("ci", "00:45", "00:45"), check("label", "00:46", "00:53")],
+  };
+  expect(timingOf(posted)).toBe("merged 7s after it passed");
 });
 
 const ran = (conclusion: string, startedAt = "2026-11-29T10:00:00Z") => ({
@@ -850,9 +858,14 @@ test("a body given to a run that verify stopped opens the pull request a later r
   expect(JSON.parse(readFileSync(sent, "utf8"))).toEqual({ body: "Why, better." });
 }, 30_000);
 
-// A `gh` for a repository that isn't a package. It reads its pull request as merged once `ci` is
-// posted, and before that as behind `main`, with `main` moved by the commit `elsewhere` has.
-function fakeLaptopGitHub(elsewhere: string, behind: boolean): string {
+// What `main` does while a pull request waits: holds, moves, or holds while GitHub first reads the
+// pull request as behind, as it does for a moment after a push.
+type Main = "held" | "moved" | "stale";
+
+// A `gh` for a repository that isn't a package. It reads its pull request as merged once each `ci`
+// it needs is posted. Its first reading is behind, unless `main` held, and where `main` moved it
+// pushes the commit `elsewhere` has first.
+function fakeLaptopGitHub(elsewhere: string, main: Main): string {
   const bin = tmp("craftz-gh-");
   const posted = join(bin, "posted");
   const opened = join(bin, "opened");
@@ -868,7 +881,9 @@ function fakeLaptopGitHub(elsewhere: string, behind: boolean): string {
     });
   const open = pull("open", null, "behind");
   const merged = pull("closed", "2026-01-01T00:00:00Z", "unknown");
-  const needed = behind ? 2 : 1;
+  const needed = main === "moved" ? 2 : 1;
+  const gets = join(bin, "gets");
+  const move = main === "moved" ? `git -C ${elsewhere} push --quiet origin HEAD:main; ` : "";
   writeFileSync(
     join(bin, "gh"),
     [
@@ -878,7 +893,7 @@ function fakeLaptopGitHub(elsewhere: string, behind: boolean): string {
       "  *--paginate*) ;;",
       `  *"--method POST "*/statuses/*) cat >> ${posted}; echo "$*" | sed 's/.*statuses.//; s/ .*//' >> ${posted}.sha; echo "{}" ;;`,
       `  *"--method POST "*/pulls" --input -") cat > /dev/null; touch ${opened}; echo '${open}' ;;`,
-      `  *"--method GET "*/pulls/1) if test "$(wc -l < ${posted}.sha)" -ge ${needed}; then echo '${merged}'; else git -C ${elsewhere} push --quiet origin HEAD:main; echo '${open}'; fi ;;`,
+      `  *"--method GET "*/pulls/1) n=$(cat ${gets} 2>/dev/null || echo 0); echo $((n + 1)) > ${gets}; if test "$n" = 0 && test ${main} != held; then ${move}echo '${open}'; elif test "$(wc -l < ${posted}.sha)" -ge ${needed}; then echo '${merged}'; else echo '${open}'; fi ;;`,
       '  *"--method GET"*) echo "[]" ;;',
       '  *"--method PUT"*) cat > /dev/null; echo "{}" ;;',
       "  *) exit 1 ;;",
@@ -893,12 +908,17 @@ function fakeLaptopGitHub(elsewhere: string, behind: boolean): string {
   return posted;
 }
 
-for (const behind of [false, true]) {
-  const how = behind ? "main moved, so it merges main in, verifies and posts again" : "main held";
-  test(`outside a package, pr posts ci on what verify passed, and ends on main: ${how}`, () => {
+const hows: Record<Main, string> = {
+  held: "main held",
+  moved: "main moved, so it merges main in, verifies and posts again",
+  stale: "GitHub read it as behind with main where it was, so it asks again",
+};
+for (const main of ["held", "moved", "stale"] as const) {
+  const behind = main === "moved";
+  test(`outside a package, pr posts ci on what verify passed, and ends on main: ${hows[main]}`, () => {
     const { dir, elsewhere } = branchBehindMain();
     landOnMain(elsewhere, "b.txt", "theirs\n", false);
-    const posted = fakeLaptopGitHub(elsewhere, behind);
+    const posted = fakeLaptopGitHub(elsewhere, main);
     git(dir, "switch", "--quiet", "main");
     const scripts = { verify: "echo verified >> ../verified.log" };
     writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, scripts }));

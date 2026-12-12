@@ -418,10 +418,24 @@ export async function pr(given: Parsed): Promise<void> {
     onGitHub(() => postVerified(passed.sha, `verify passed on the laptop in ${took(passed.ms)}`));
   post();
   await merged(branch, opened.number, opened.url, () => {
+    // GitHub reads a pull request as behind for a moment after a push, with `main` where it was.
+    step("git", "fetch", "--quiet", "origin", "main");
+    if (holds("origin/main")) return false;
     console.log(`main moved, so it's merged in, and verify runs again.`);
     passed = verifyAndPush(branch, true, laptop);
     post();
+    return true;
   });
+}
+
+/** Whether `HEAD` has every commit of `ref`. */
+function holds(ref: string): boolean {
+  try {
+    output("git", "merge-base", "--is-ancestor", ref, "HEAD");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Runs `verify` on `branch` once it's caught up with GitHub, and pushes it. Returns the commit
@@ -481,7 +495,8 @@ function openPull(
  *
  * Where `main` moves before the merge, the pull request falls behind. GitHub's "update branch"
  * would make a commit nothing verified, so `pr` merges `main` in itself, runs `verify` again,
- * pushes and posts again. A package's `ci` runs on GitHub Actions instead, since what it publishes
+ * pushes and posts again. GitHub reads a pull request as behind for a moment after a push too, so
+ * `pr` fetches `main` first, and asks again where it hasn't moved. A package's `ci` runs on GitHub Actions instead, since what it publishes
  * is built from what was pushed.
  */
 /** What `verify` changed in `dir`, the checkout it ran on from `verified`, as a reason to stop, or
@@ -690,18 +705,22 @@ export function timingOf(pr: State, updates = 0): string {
   );
   const at = (time?: string) => (time ? Date.parse(time) : NaN);
   const ci = at(last?.completedAt) - at(last?.startedAt);
-  const passed = Math.max(...pr.statusCheckRollup.map((check) => at(check.completedAt) || 0));
-  const after = at(pr.mergedAt) - passed;
+  // A check that ended after the merge, like one the ruleset doesn't require, didn't hold it.
+  const before = pr.statusCheckRollup
+    .map((check) => at(check.completedAt))
+    .filter((time) => time <= at(pr.mergedAt));
+  const after = at(pr.mergedAt) - Math.max(...before);
   return [
-    Number.isNaN(ci) ? "" : `CI took ${took(ci)}`,
+    // A status, which `pr` posts outside a package, starts and ends at once, so it has no time.
+    Number.isNaN(ci) || ci === 0 ? "" : `CI took ${took(ci)}`,
     updates ? `ran ${updates + 1} times` : "",
-    Number.isNaN(after) || after < 0 ? "" : `merged ${took(after)} after it passed`,
+    !Number.isFinite(after) || after < 0 ? "" : `merged ${took(after)} after it passed`,
   ]
     .filter(Boolean)
     .join(", ");
 }
 
-async function landed(number: number, url: string, behind?: () => void): Promise<string> {
+async function landed(number: number, url: string, behind?: () => boolean): Promise<string> {
   let updates = 0;
   for (;;) {
     // A pull request verified on the laptop merges within seconds of its `ci`, so it's asked sooner.
@@ -713,8 +732,7 @@ async function landed(number: number, url: string, behind?: () => void): Promise
     if (next === "closed") fail(`${url} was closed without merging.`);
     if (next === "update" && behind) {
       // GitHub's update would make a commit nothing verified, so `main` is merged in here.
-      behind();
-      updates++;
+      if (behind()) updates++;
     } else if (next === "update") {
       try {
         updateBranch(number);
@@ -742,7 +760,7 @@ async function merged(
   branch: string,
   number: number,
   url: string,
-  behind?: () => void,
+  behind?: () => boolean,
 ): Promise<void> {
   const timing = await landed(number, url, behind);
   console.log(timing ? `Merged, ${timing}.` : "Merged.");
