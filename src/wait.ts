@@ -41,7 +41,7 @@ import { finding } from "@amitkaps/markz/rules";
 import { again, ASIDE, unmerged } from "./gone.ts";
 import { type Check, type Pull, checksOn, failedCheck, pullFrom, pullNumber } from "./github.ts";
 import { type Next, nextOf, timingOf } from "./pr.ts";
-import { capture, ciOnLaptop, readPkg } from "./reference.ts";
+import { capture } from "./reference.ts";
 import { running } from "./temp.ts";
 
 const PAUSE = 10_000;
@@ -49,8 +49,8 @@ const LIMIT = 25 * 60 * 1000;
 const MISSES = 3;
 
 /** A pull request with the checks on its last commit. */
-/** A pull request as a watch reads it. `laptop` is a repository whose `ci` only `pnpm pr` posts. */
-export type Watched = Pull & { checks: Check[]; laptop?: boolean };
+/** A pull request as a watch reads it. */
+export type Watched = Pull & { checks: Check[] };
 
 /** What a watch asks of GitHub and the clock. */
 export interface Github {
@@ -66,7 +66,6 @@ export type Need =
   | "failed"
   | "auto-merge-off"
   | "behind"
-  | "unverified"
   | "slow"
   | "error";
 
@@ -86,7 +85,6 @@ type Reading =
 
 /** Why a pull request that's ready or behind won't merge by itself, in words. */
 function heldWords(seen: Need, next: Next, pr: Watched): string {
-  if (seen === "unverified") return unmerged(pr, pr.checks, true);
   if (seen === "behind") {
     return `#${pr.number} is behind main, which auto-merge doesn't fix. If you've started the next change, carry on, since its \`pnpm pr\` updates this one first. Otherwise run ${again(pr)}.`;
   }
@@ -114,8 +112,7 @@ function readingOf(pr: Watched, last: Need | undefined): Reading {
     return finished ? { kind: "draft" } : { kind: "waiting", seen: undefined };
   }
   let seen: Need | undefined;
-  if (pr.laptop && !pr.checks.some((check) => check.name === "ci")) seen = "unverified";
-  else if (next === "update" || next === "merge") {
+  if (next === "update" || next === "merge") {
     if (!pr.autoMerge) seen = "auto-merge-off";
     else if (next === "update") seen = "behind";
   }
@@ -239,7 +236,7 @@ export async function wait(hook: boolean): Promise<number> {
     outcome = await watch(found, {
       read: () => {
         const pr = pullNumber(number);
-        return { ...pr, checks: checksOn(pr.headRefOid), laptop: ciOnLaptop(readPkg(".")) };
+        return { ...pr, checks: checksOn(pr.headRefOid) };
       },
       pause: () => new Promise((resolve) => setTimeout(resolve, PAUSE)),
       now: Date.now,
