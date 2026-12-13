@@ -29,8 +29,8 @@
  * `--body <text>` is the description ([The description](#the-description)). `--wait` waits for
  * the merge, then switches to `main`, pulls, and deletes the branch. Without it, `pr` returns once
  * the pull request is open, so the next change can start while CI runs. A session's last change
- * takes `--wait`, to end on `main`. A repository that isn't a package always waits, since its `ci`
- * is the `verify` that `pr` ran ([Verified on the laptop](#verified-on-the-laptop)).
+ * takes `--wait`, to end on `main`. A repository that isn't a package always waits, since it merges
+ * within seconds ([Verified on the laptop](#verified-on-the-laptop)).
  * It stops before pushing a branch that has nothing new for `main`, as
  * [Nothing new](#nothing-new) says.
  */
@@ -48,7 +48,6 @@ import {
   openPulls,
   pullFrom,
   pullNumber,
-  postVerified,
   squashMerge,
   updateBranch,
 } from "./github.ts";
@@ -407,47 +406,21 @@ export async function pr(given: Parsed): Promise<void> {
   if (!newOnMain()) fail(`${branch} has nothing that isn't on main.`);
 
   const laptop = ciOnLaptop(readPkg("."));
-  let passed = verifyAndPush(branch, open, laptop);
+  const passed = verifyAndPush(branch, open, laptop);
   const opened = openPull(branch, title, body, label);
   console.log(`${opened.url}, after verify took ${took(passed.ms)}`);
-  if (!laptop) {
-    if (given.flag("wait")) await merged(branch, opened.number, opened.url);
-    return;
-  }
-  const post = (): void =>
-    onGitHub(() => postVerified(passed.sha, `verify passed on the laptop in ${took(passed.ms)}`));
-  post();
-  await merged(branch, opened.number, opened.url, () => {
-    // GitHub reads a pull request as behind for a moment after a push, with `main` where it was.
-    step("git", "fetch", "--quiet", "origin", "main");
-    if (holds("origin/main")) return false;
-    console.log(`main moved, so it's merged in, and verify runs again.`);
-    passed = verifyAndPush(branch, true, laptop);
-    post();
-    return true;
-  });
+  if (laptop || given.flag("wait")) await merged(branch, opened.number, opened.url, laptop);
 }
 
-/** Whether `HEAD` has every commit of `ref`. */
-function holds(ref: string): boolean {
-  try {
-    output("git", "merge-base", "--is-ancestor", ref, "HEAD");
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Runs `verify` on `branch` once it's caught up with GitHub, and pushes it. Returns the commit
- *  that passed and how long `verify` took. `own` is a branch GitHub has a copy of, to merge too. */
-function verifyAndPush(branch: string, own: boolean, laptop: boolean): { sha: string; ms: number } {
+/** Runs `verify` on `branch` once it's caught up with GitHub, and pushes it. Returns how long
+ *  `verify` took. `own` is a branch GitHub has a copy of, to merge too. */
+function verifyAndPush(branch: string, own: boolean, laptop: boolean): { ms: number } {
   let ms = 0;
-  let sha = "";
   const conflict = verifyCaughtUp(
     () => {
       writeOutline();
       const started = Date.now();
-      sha = output("git", "rev-parse", "HEAD");
+      const sha = output("git", "rev-parse", "HEAD");
       quietly(["pnpm", "run", "verify"]);
       ms += Date.now() - started;
       const moved = laptop && movedBy(sha);
@@ -458,7 +431,7 @@ function verifyAndPush(branch: string, own: boolean, laptop: boolean): { sha: st
   );
   if (conflict) fail(conflictAdvice(conflict.conflicts, conflict.from));
   step("git", "push", "--quiet", "--set-upstream", "origin", branch);
-  return { sha, ms };
+  return { ms };
 }
 
 /** Opens the pull request from `branch`, or updates the open one, and turns on auto-merge. A
@@ -486,21 +459,19 @@ function openPull(
 /** @prose
  * # Verified on the laptop
  *
- * In a repository that isn't a package, `ci` is the `verify` that `pr` runs, as
- * [CI](../docs/rules.md#ci) says. So `pr` posts a `ci` status on the commit `verify` passed, and
- * waits the seconds GitHub takes to merge it. It ends on `main`, so an agent never holds a branch.
+ * In a repository that isn't a package, the gate is the `verify` that `pr` runs before it pushes,
+ * as [CI](../docs/rules.md#ci) says. The ruleset requires no check, so the pull request merges
+ * within seconds of opening. `pr` waits for that and ends on `main`, so an agent never holds a branch.
  *
- * The status names a commit, so `pr` stops where `verify` moved `HEAD` or left the tree changed.
- * The commit would then differ from what passed.
+ * `pr` posts nothing to say `verify` passed. A Claude Code cloud session's GitHub proxy refuses
+ * writes to commit statuses, so a posted `ci` held every pull request a cloud session opened.
  *
- * Where `main` moves before the merge, the pull request falls behind. GitHub's "update branch"
- * would make a commit nothing verified, so `pr` merges `main` in itself, runs `verify` again,
- * pushes and posts again. GitHub reads a pull request as behind for a moment after a push too, so
- * `pr` fetches `main` first, and asks again where it hasn't moved. A package's `ci` runs on GitHub Actions instead, since what it publishes
- * is built from what was pushed.
+ * What's pushed is what passed, so `pr` stops where `verify` moved `HEAD` or left the tree changed.
+ * A package's `ci` runs on GitHub Actions instead, since what it publishes is built from what was
+ * pushed.
  */
 /** What `verify` changed in `dir`, the checkout it ran on from `verified`, as a reason to stop, or
- *  nothing. `ci` posted on a commit that isn't what passed would let it merge unverified. */
+ *  nothing. A push of a commit that isn't what passed would merge it unverified. */
 export function movedBy(verified: string, dir = "."): string | undefined {
   const now = capture("git", ["rev-parse", "HEAD"], dir).trim();
   if (now !== verified) {
@@ -711,7 +682,7 @@ export function timingOf(pr: State, updates = 0): string {
     .filter((time) => time <= at(pr.mergedAt));
   const after = at(pr.mergedAt) - Math.max(...before);
   return [
-    // A status, which `pr` posts outside a package, starts and ends at once, so it has no time.
+    // A status starts and ends at once, so it has no time to give.
     Number.isNaN(ci) || ci === 0 ? "" : `CI took ${took(ci)}`,
     updates ? `ran ${updates + 1} times` : "",
     !Number.isFinite(after) || after < 0 ? "" : `merged ${took(after)} after it passed`,
@@ -720,20 +691,17 @@ export function timingOf(pr: State, updates = 0): string {
     .join(", ");
 }
 
-async function landed(number: number, url: string, behind?: () => boolean): Promise<string> {
+async function landed(number: number, url: string, soon = false): Promise<string> {
   let updates = 0;
   for (;;) {
-    // A pull request verified on the laptop merges within seconds of its `ci`, so it's asked sooner.
-    await new Promise((resolve) => setTimeout(resolve, behind ? 2_000 : 10_000));
+    // A pull request verified on the laptop merges within seconds of opening, so it's asked sooner.
+    await new Promise((resolve) => setTimeout(resolve, soon ? 2_000 : 10_000));
     const now = pullNumber(number);
     const pr = { ...now, statusCheckRollup: checksOn(now.headRefOid) };
     const next = nextOf(pr);
     if (next === "merged") return timingOf(pr, updates);
     if (next === "closed") fail(`${url} was closed without merging.`);
-    if (next === "update" && behind) {
-      // GitHub's update would make a commit nothing verified, so `main` is merged in here.
-      if (behind()) updates++;
-    } else if (next === "update") {
+    if (next === "update") {
       try {
         updateBranch(number);
         updates++;
@@ -756,13 +724,8 @@ async function landed(number: number, url: string, behind?: () => boolean): Prom
   }
 }
 
-async function merged(
-  branch: string,
-  number: number,
-  url: string,
-  behind?: () => boolean,
-): Promise<void> {
-  const timing = await landed(number, url, behind);
+async function merged(branch: string, number: number, url: string, soon = false): Promise<void> {
+  const timing = await landed(number, url, soon);
   console.log(timing ? `Merged, ${timing}.` : "Merged.");
   const elsewhere = mainElsewhere();
   if (elsewhere) {

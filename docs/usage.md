@@ -108,7 +108,7 @@ pnpm craftz deploy .prose
 
 ## Pull requests
 
-- [`craftz pr ("<title>" | --title "<title>") [--label <label>] [--body <text>] [--wait]`]{#pr}: writes the format and the generated files, commits, merges in `main`, verifies, then opens a pull request that merges itself once CI passes. Outside a package, it posts `ci` itself and waits for the merge. With a label, it prints what the label is for.
+- [`craftz pr ("<title>" | --title "<title>") [--label <label>] [--body <text>] [--wait]`]{#pr}: writes the format and the generated files, commits, merges in `main`, verifies, then opens a pull request that merges itself once CI passes. Outside a package, it waits the seconds the merge takes. With a label, it prints what the label is for.
 - [`craftz gone`]{#gone}: merges the branch's pull request if its checks passed, or says why it can't merge, deletes the local branches that merged and writes `outline.md`. It ends on `main`, pulled, unless your branch hasn't merged. A branch with commits no merged pull request holds is kept, even after GitHub deletes its copy, and named in one line with the command that deletes them all.
 - [`craftz wait [--hook]`]{#wait}: watches the pull request open on your branch until it merges, or says why it can't. It only reports, and changes nothing. It stops after 25 minutes.
 
@@ -128,9 +128,9 @@ Before it commits, `pr` formats and runs the generators `fix` runs, so a file a 
 
 In a terminal, `verify`'s output shows as it runs. Anywhere else, `pr` saves it to a file and prints it only when `verify` fails, ending with the file's path. A warning that doesn't fail `verify` isn't printed.
 
-The ruleset requires a branch that's up to date, so each merge puts every other open pull request behind. `ci` still runs on one that's behind, but it can't merge until its branch has `main` and `ci` passes again. GitHub's auto-merge doesn't update it. `pr` does, when it waits for it, with `--wait` or a new title on its branch, and when it runs again with its title.
+A package's ruleset requires a branch that's up to date, so each merge puts every other open pull request behind. `ci` still runs on one that's behind, but it can't merge until its branch has `main` and `ci` passes again. GitHub's auto-merge doesn't update it. `pr` does, when it waits for it, with `--wait` or a new title on its branch, and when it runs again with its title.
 
-Outside a package, `verify` is CI, as [CI](rules.md#ci) says. `pr` posts `ci` on the commit `verify` passed and always waits, which takes seconds. Where `main` moved meanwhile, it merges `main` in, runs `verify` again and posts again, rather than take GitHub's update, which nothing verified. It ends on `main`, so the rest of this section is a package's.
+Outside a package, `verify` is the gate, as [CI](rules.md#ci) says. The ruleset requires no check, so the pull request merges within seconds of opening, and `pr` always waits for it. It ends on `main`, so the rest of this section is a package's.
 
 In a package, without `--wait`, start the next change while CI runs, without committing it, and run `pr` again with its title. If the last pull request hasn't merged yet, `pr` waits for it, then starts the new one from `main`. A wait stops at a failed check, a conflict or a draft, which nothing merges. A pull request with a conflict gets no `ci` run until the conflict is resolved. On a branch whose pull request is open, `gone` says why it can't merge and what to run, as its last line. It says nothing of other pull requests, so two agents don't pick up the same one. End a session with `--wait`, so it ends on `main` with `outline.md` written, which the next session's `AGENTS.md` imports. Both `gone` and `--wait` write it only where prose is installed.
 

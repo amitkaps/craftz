@@ -14,10 +14,14 @@ import type { BranchRule } from "../survey.ts";
 import { CI, BROWSER, drifted, owns, unread } from "./shared.ts";
 
 // Each rule in the file has to be there, with the parameters the file sets. Other parameters,
-// and rules the file doesn't name, are the repository's own.
+// and rules the file doesn't name, are the repository's own, except a required check outside a
+// package, which would hold every pull request open.
 function rulesDrift(found: BranchRule[], pkg: Pkg): string[] {
   if (!found.length) return ["main has no branch rules"];
   const drift: string[] = [];
+  if (ciOnLaptop(pkg) && found.some((rule) => rule.type === "required_status_checks")) {
+    drift.push("a required status checks rule, which no check outside a package passes");
+  }
   for (const want of rulesetFor(pkg).rules) {
     const name = want.type.replaceAll("_", " ");
     const have = found.find((rule) => rule.type === want.type);

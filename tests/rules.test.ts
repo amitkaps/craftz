@@ -1144,14 +1144,22 @@ test("the reference is on no pre-release", () => {
   expect(Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""))).toEqual([]);
 });
 
-test("a package's ruleset requires ci and label from Actions, and others ci from any source", () => {
+test("a package's ruleset requires ci and label from Actions, and any other's no check", () => {
   const checks = (pkg: Pkg) =>
     rulesetFor(pkg).rules.flatMap((rule) => rule.parameters?.["required_status_checks"] ?? []);
   expect(checks({ name: "x" })).toEqual([
     { context: "ci", integration_id: 15368 },
     { context: "label", integration_id: 15368 },
   ]);
-  expect(checks({ private: true })).toEqual([{ context: "ci" }]);
+  const laptop = rulesetFor({ private: true }).rules.map((rule) => rule.type);
+  expect(laptop).not.toContain("required_status_checks");
+  expect(laptop).toContain("pull_request");
+  // A ruleset that still requires a check drifts, since nothing outside a package posts one.
+  const rule = RULES.find((r) => r.id === "github-rules");
+  const old = rulesetFor({ name: "x" }).rules;
+  expect(rule?.check({ pkg: { private: true }, rules: old } as unknown as Repo)?.drift).toEqual([
+    "a required status checks rule, which no check outside a package passes",
+  ]);
 });
 
 test("a repository that isn't a package has no CI workflow, and the fix deletes it", () => {

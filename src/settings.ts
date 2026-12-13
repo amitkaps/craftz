@@ -128,18 +128,20 @@ export function writeLabels(repo: string, wanted: readonly Label[]): void {
  *
  * A ruleset named `main`, from [.github/ruleset.json](../reference/.github/ruleset.json), created or
  * replaced, so writing twice changes nothing. Other rulesets are left alone. A package's also
- * requires `label`, the check its label workflow runs. Any other repository takes `ci` from any
- * source, since `pnpm pr` posts it after `verify` passes on the laptop ([pr.ts](pr.ts#verified-on-the-laptop)).
+ * requires `label`, the check its label workflow runs. Any other repository requires no check,
+ * since its gate is the `verify` that `pnpm pr` runs before it pushes ([pr.ts](pr.ts#verified-on-the-laptop)).
  */
 export function rulesetFor(pkg: Pkg): { rules: BranchRule[] } {
   const set = json(".github/ruleset.json") as { rules: BranchRule[] };
+  if (ciOnLaptop(pkg)) {
+    set.rules = set.rules.filter((rule) => rule.type !== "required_status_checks");
+    return set;
+  }
   for (const rule of set.rules) {
     const checks = rule.parameters?.["required_status_checks"] as
       | { context: string; integration_id?: number }[]
       | undefined;
-    if (!checks) continue;
-    if (ciOnLaptop(pkg)) rule.parameters!["required_status_checks"] = [{ context: "ci" }];
-    else checks.push({ ...checks[0]!, context: "label" });
+    checks?.push({ ...checks[0]!, context: "label" });
   }
   return set;
 }

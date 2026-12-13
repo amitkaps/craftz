@@ -219,10 +219,16 @@ export function autoMerge(number: number, where: Where = {}): void {
     // Only a pull request that reads fine means the route itself is missing.
     api("GET", `repos/{repo}/pulls/${number}`, undefined, where);
     const repo = where.repo ? ["--repo", where.repo] : [];
-    execFileSync("gh", ["pr", "merge", String(number), "--auto", "--squash", ...repo], {
-      cwd: where.cwd,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    try {
+      execFileSync("gh", ["pr", "merge", String(number), "--auto", "--squash", ...repo], {
+        cwd: where.cwd,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (refused) {
+      // With no required check, as outside a package, a pull request can be ready the moment it
+      // opens, and GitHub won't wait to merge one that's ready. The wait merges it instead.
+      if (!String(refused).includes("is in clean status")) throw refused;
+    }
   }
 }
 
@@ -233,17 +239,6 @@ export const updateBranch = (number: number): void => {
 export const squashMerge = (number: number): void => {
   api("PUT", `repos/{repo}/pulls/${number}/merge`, { merge_method: "squash" });
 };
-
-/** Posts the `ci` status a repository that isn't a package takes, as passed on `sha`, the commit
- *  `verify` passed on the laptop. The commit must be on GitHub first. */
-export function postVerified(sha: string, description: string, where: Where = {}): void {
-  api(
-    "POST",
-    `repos/{repo}/statuses/${sha}`,
-    { state: "success", context: "ci", description },
-    where,
-  );
-}
 
 /** Starts a workflow run again, as `gh run rerun` does. */
 export const rerun = (id: number): void => {

@@ -253,8 +253,8 @@ test("a merge says what CI took, the runs a fall behind added, and the wait afte
   expect(timingOf(pr)).toBe("CI took 45s, merged 12m 0s after it passed");
   expect(timingOf(pr, 1)).toBe("CI took 45s, ran 2 times, merged 12m 0s after it passed");
   expect(timingOf({ ...pr, mergedAt: undefined, statusCheckRollup: [] })).toBe("");
-  // Outside a package, `ci` is a status `pr` posts, which takes no time, and a check the ruleset
-  // doesn't require may finish after the merge.
+  // A status starts and ends at once, so it has no time, and a check the ruleset doesn't require
+  // may finish after the merge.
   const posted = {
     ...pr,
     mergedAt: "2026-10-24T12:00:52Z",
@@ -858,17 +858,12 @@ test("a body given to a run that verify stopped opens the pull request a later r
   expect(JSON.parse(readFileSync(sent, "utf8"))).toEqual({ body: "Why, better." });
 }, 30_000);
 
-// What `main` does while a pull request waits: holds, moves, or holds while GitHub first reads the
-// pull request as behind, as it does for a moment after a push.
-type Main = "held" | "moved" | "stale";
-
-// A `gh` for a repository that isn't a package. It reads its pull request as merged once each `ci`
-// it needs is posted. Its first reading is behind, unless `main` held, and where `main` moved it
-// pushes the commit `elsewhere` has first.
-function fakeLaptopGitHub(elsewhere: string, main: Main): string {
+// A `gh` for a repository that isn't a package. Its pull request reads as ready once opened, and
+// as merged after the next reading. A status post isn't a call it knows, so one fails `pr`.
+function fakeLaptopGitHub(): void {
   const bin = tmp("craftz-gh-");
-  const posted = join(bin, "posted");
   const opened = join(bin, "opened");
+  const gets = join(bin, "gets");
   const pull = (state: string, merged: string | null, mergeable: string) =>
     JSON.stringify({
       number: 1,
@@ -879,11 +874,8 @@ function fakeLaptopGitHub(elsewhere: string, main: Main): string {
       html_url: "https://github.com/o/r/pull/1",
       head: { sha: "a", ref: "b" },
     });
-  const open = pull("open", null, "behind");
+  const open = pull("open", null, "clean");
   const merged = pull("closed", "2026-01-01T00:00:00Z", "unknown");
-  const needed = main === "moved" ? 2 : 1;
-  const gets = join(bin, "gets");
-  const move = main === "moved" ? `git -C ${elsewhere} push --quiet origin HEAD:main; ` : "";
   writeFileSync(
     join(bin, "gh"),
     [
@@ -891,9 +883,8 @@ function fakeLaptopGitHub(elsewhere: string, main: Main): string {
       'case "$*" in',
       `  *--paginate*/pulls*) if test -f ${opened}; then echo '${open}'; fi ;;`,
       "  *--paginate*) ;;",
-      `  *"--method POST "*/statuses/*) cat >> ${posted}; echo "$*" | sed 's/.*statuses.//; s/ .*//' >> ${posted}.sha; echo "{}" ;;`,
       `  *"--method POST "*/pulls" --input -") cat > /dev/null; touch ${opened}; echo '${open}' ;;`,
-      `  *"--method GET "*/pulls/1) n=$(cat ${gets} 2>/dev/null || echo 0); echo $((n + 1)) > ${gets}; if test "$n" = 0 && test ${main} != held; then ${move}echo '${open}'; elif test "$(wc -l < ${posted}.sha)" -ge ${needed}; then echo '${merged}'; else echo '${open}'; fi ;;`,
+      `  *"--method GET "*/pulls/1) n=$(cat ${gets} 2>/dev/null || echo 0); echo $((n + 1)) > ${gets}; if test "$n" = 0; then echo '${open}'; else echo '${merged}'; fi ;;`,
       '  *"--method GET"*) echo "[]" ;;',
       '  *"--method PUT"*) cat > /dev/null; echo "{}" ;;',
       "  *) exit 1 ;;",
@@ -905,49 +896,31 @@ function fakeLaptopGitHub(elsewhere: string, main: Main): string {
   vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
   vi.stubEnv("TMPDIR", tmp("craftz-own-"));
   onTestFinished(() => void vi.unstubAllEnvs());
-  return posted;
 }
 
-const hows: Record<Main, string> = {
-  held: "main held",
-  moved: "main moved, so it merges main in, verifies and posts again",
-  stale: "GitHub read it as behind with main where it was, so it asks again",
-};
-for (const main of ["held", "moved", "stale"] as const) {
-  const behind = main === "moved";
-  test(`outside a package, pr posts ci on what verify passed, and ends on main: ${hows[main]}`, () => {
-    const { dir, elsewhere } = branchBehindMain();
-    landOnMain(elsewhere, "b.txt", "theirs\n", false);
-    const posted = fakeLaptopGitHub(elsewhere, main);
-    git(dir, "switch", "--quiet", "main");
-    const scripts = { verify: "echo verified >> ../verified.log" };
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, scripts }));
-    const cli = join(import.meta.dirname, "..", "src", "cli.ts");
-    const run = spawnSync(process.execPath, [cli, "pr", "A change"], {
-      cwd: dir,
-      encoding: "utf8",
-    });
-    expect(run.status, run.stdout + run.stderr).toBe(0);
-    expect(git(dir, "branch", "--show-current")).toBe("main");
-    const shas = readFileSync(`${posted}.sha`, "utf8").trim().split("\n");
-    expect(shas).toHaveLength(behind ? 2 : 1);
-    // Each status is on a commit the branch had when it was pushed, the last on its head.
-    const head = git(dir, "rev-parse", "origin/a-change");
-    expect(shas.at(-1)).toBe(head);
-    expect(JSON.parse(readFileSync(posted, "utf8").split("}")[0] + "}")).toMatchObject({
-      state: "success",
-      context: "ci",
-    });
-    // Main merged in, as a commit with two parents, and never GitHub's update.
-    const parents = git(dir, "rev-list", "--parents", "-n", "1", head).split(" ");
-    expect(parents).toHaveLength(behind ? 3 : 2);
-    expect(
-      readFileSync(join(dir, "..", "verified.log"), "utf8")
-        .trim()
-        .split("\n"),
-    ).toHaveLength(behind ? 2 : 1);
-  }, 30_000);
-}
+// A cloud session's GitHub proxy refuses a status post, so `pr` makes none.
+test("outside a package, pr verifies with main merged in, posts nothing, and ends on main", () => {
+  const { dir, elsewhere } = branchBehindMain();
+  landOnMain(elsewhere, "b.txt", "theirs\n", false);
+  fakeLaptopGitHub();
+  git(dir, "switch", "--quiet", "main");
+  const scripts = { verify: "echo verified >> ../verified.log" };
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, scripts }));
+  const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  // A `pr` that waits for good is killed, rather than hold the test runner.
+  const run = spawnSync(process.execPath, [cli, "pr", "A change"], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: 25_000,
+  });
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(git(dir, "branch", "--show-current")).toBe("main");
+  // Main merged in, as a commit with two parents, and never GitHub's update.
+  const head = git(dir, "rev-parse", "origin/a-change");
+  expect(git(dir, "rev-list", "--parents", "-n", "1", head).split(" ")).toHaveLength(2);
+  const log = readFileSync(join(dir, "..", "verified.log"), "utf8");
+  expect(log.trim().split("\n")).toHaveLength(1);
+}, 30_000);
 
 test("pr writes the format and the generated files, and leaves the lint fixes to fix", () => {
   expect(writeSteps("vp check --fix")).toEqual([["pnpm", "exec", "vp", "fmt"]]);
