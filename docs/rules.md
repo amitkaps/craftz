@@ -93,7 +93,7 @@ One `vite.config.ts`, run through `vp`, covers dev, build, format, lint, test an
   },
   ```
 
-- [`tools-tsconfig`]{#tools-tsconfig}: every `tsconfig.json` writes out [the reference's](../reference/tsconfig.json) compiler options, extends nothing, and sets its own `include`. The options are strict, check JavaScript as TypeScript, and keep to `erasableSyntaxOnly`, so Node runs a `.ts` script with no build. `exactOptionalPropertyTypes` tells a key left out from one set to `undefined`, so a type that allows both says `?: T | undefined`.
+- [`tools-tsconfig`]{#tools-tsconfig}: every `tsconfig.json` writes out [the reference's](../reference/tsconfig.json) compiler options, extends nothing, and sets its own `include`. A SvelteKit one extends `$app/tsconfig`, whose paths and `rootDirs` SvelteKit writes, and adds `$app/types` to `types`, for the types it generates. The options are strict, check JavaScript as TypeScript, and keep to `erasableSyntaxOnly`, so Node runs a `.ts` script with no build. `exactOptionalPropertyTypes` tells a key left out from one set to `undefined`, so a type that allows both says `?: T | undefined`.
 - [`tools-playwright-config`]{#tools-playwright-config}: a `playwright.config.ts` sets `retries: 0`, `use: { trace: "retain-on-failure" }` and `forbidOnly: true`. A flaky test then fails and gets fixed, each failure keeps its trace, and a stray `test.only` fails on a laptop too. The fix writes each value.
 
 **Yours.** Your own lint rules, categories, plugins and ignore patterns, beside the shared ones. Ban an import with `no-restricted-imports` and a message, rather than a test that reads source. A block the config works out, like `lint: shared`, is set by hand.
@@ -138,12 +138,13 @@ The shared tools are at the reference's exact versions, so a craftz release is w
 
 - [`tools-types-node`]{#tools-types-node}: `@types/node` is the reference's, where a repository has it. It's the major of the Node `engines` allows, so code can't use newer APIs.
 - [`tools-vite-plus`]{#tools-vite-plus}: `vite-plus` is the reference's, with no direct `vite`. A package that takes it as a peer asks for `^` and the reference's version, the oldest it's tested on.
-- [`tools-typescript`]{#tools-typescript}: `typescript` is the reference's, where a repository has it.
+- [`tools-typescript`]{#tools-typescript}: no repository depends on `typescript`, `@typescript/native` or `@typescript/native-preview`. Vite+ type-checks with `tsrs`, oxc's Rust port of TypeScript 7, so none is needed. The fix removes each.
+- [`tools-svelte-check`]{#tools-svelte-check}: a SvelteKit repository has `tsrs` and `@sveltejs/ts-content-mapper` at the reference's versions, and craftz's [tsconfig.svelte.json](../reference/svelte/tsconfig.svelte.json). `svelte-check --tsgo` loads that `tsrs`, the build Vite+ depends on, which a test holds the reference to. The mapper lets `tsrs` read a `.svelte` file, and `vp check` refuses a tsconfig that registers one, so it's in a second file that extends `tsconfig.json`. The fix writes the file and the versions.
 - [`tools-prose`]{#tools-prose}: `@amitkaps/prose` is an exact version, at least the reference's, where a repository has it.
 - [`tools-markz`]{#tools-markz}: `@amitkaps/markz` is an exact version, at least the reference's, where a repository has it.
 - [`tools-craftz`]{#tools-craftz}: `@amitkaps/craftz` is at craftz's own version, exactly, so a repository is checked against the rules it names.
 - [`tools-cf`]{#tools-cf}: `cf`, Cloudflare's new command line, is the reference's, where a repository has it. craftz runs it to write the Workers' settings, and an app's `craftz deploy` runs it.
-- [`tools-beta`]{#tools-beta}: keep a pre-release pinned to an exact build, since an update must not move it. Only a library a repository [ignores](#tools-ignored) may be on one.
+- [`tools-beta`]{#tools-beta}: keep a pre-release pinned to an exact build, since an update must not move it. Only a library a repository [ignores](#tools-ignored) may be on one, or a tool the reference pins on one, like `tsrs`, at its build.
 - [`tools-publint`]{#tools-publint}: `publint` is the reference's, where a package has it.
 - [`tools-playwright`]{#tools-playwright}: `@playwright/test` is the reference's, where a repository has it. It's the version whose Chromium the Claude Code cloud image ships, so a session screenshots with no download.
 
@@ -165,15 +166,14 @@ When a tool keeps a repository from a rule, hold the rule in `craftz.config.ts`,
 ```ts
 export default {
   hold: {
-    "tools-typescript":
-      "SvelteKit and svelte-check take TypeScript 7 from 7.1 only. Move when 7.1 is out.",
+    "tools-vite-plus": "A plugin's types fail on Vite+ 1.10. Move when the plugin takes it.",
   },
 };
 ```
 
 Only rules a tool can block can be held. A hold on any other rule fails `craftz check`.
 
-- **Holdable:** `tools-node`, `tools-pnpm`, `tools-types-node`, `tools-vite-plus`, `tools-typescript`, `tools-prose`, `tools-markz`, `tools-cf`, `tools-publint`, `tools-playwright` and `tools-tsconfig`.
+- **Holdable:** `tools-node`, `tools-pnpm`, `tools-types-node`, `tools-vite-plus`, `tools-typescript`, `tools-svelte-check`, `tools-prose`, `tools-markz`, `tools-cf`, `tools-publint`, `tools-playwright` and `tools-tsconfig`.
 
 Hold for what a tool can't do, never for a preference. A hold whose rule stops drifting fails `check` until it's removed. A library no rule names is [ignored](#tools-ignored) instead.
 
@@ -182,7 +182,7 @@ Hold for what a tool can't do, never for a preference. A hold whose rule stops d
 Every repository uses these names, so a script means the same everywhere. Run them with `pnpm run …` in anything automated.
 
 - [`scripts-required`]{#scripts-required}: `check`, `fix`, `verify` and `prose` are in every repository, `dev` and `build` in every site and package, and `ship` in every site. A tool's `verify` runs `check` and `test`. `test` is there when there are tests.
-- [`scripts-check`]{#scripts-check}: on Vite+, `check` runs `vp check --continue-on-error`, then `pnpm prose check` and `pnpm craftz check`, and only reads. Without the flag, `vp check` stops at the first of format, lint and types that fails, so a formatting issue hid the errors behind it. A framework adds steps around `vp check`, like SvelteKit's `svelte-kit sync` before and `svelte-check` after. The fix adds the flag to a bare `vp check`, and a missing step at the end.
+- [`scripts-check`]{#scripts-check}: on Vite+, `check` runs `vp check --continue-on-error`, then `pnpm prose check` and `pnpm craftz check`, and only reads. Without the flag, `vp check` stops at the first of format, lint and types that fails, so a formatting issue hid the errors behind it. A framework adds steps around `vp check`, like SvelteKit's `svelte-kit sync` before. A SvelteKit `check` runs `svelte-check --tsgo --tsconfig ./tsconfig.svelte.json` after `vp check`, which checks `.svelte` files with `tsrs`, as [`tools-svelte-check`](#tools-svelte-check) says. Without `--tsgo`, svelte-check takes any TypeScript 5 or 6 pnpm installed for a peer, and says nothing. The fix adds the flag to a bare `vp check`, rewrites a `svelte-check` step where it stands or adds it after `vp check`, and adds a missing step at the end.
 - [`scripts-fix`]{#scripts-fix}: on Vite+, `fix` is `vp check --fix`, then any of the repository's own generators, each as `pnpm run <script>`. A file a generator writes is committed, and `verify` only checks that it's current, so `pr` runs the generators before it commits, after `vp fmt`. The fix keeps each generator, after `vp check --fix`.
 - [`scripts-one-checker`]{#scripts-one-checker}: on Vite+, there are no `lint` or `fmt` scripts, and a framework adds no second formatter or linter. `check` and `fix` cover both.
 - [`scripts-verify`]{#scripts-verify}: on Vite+, `verify` is exactly `vp run --log grouped all`. `all` is a task in `vite.config.ts` that depends on `checked`, and on `tested`, `built` and `site` where there are any, and they run side by side. `checked`, `tested` and `built` are the cached tasks for `check`, `test` and `build`. What they read is the working tree, so a run with it unchanged replays them. Vite+ passes a cached task only the variables its cache names, so `checked` names `CRAFTZ_PACKED`, which a candidate run sets, even where a repository caches it its own way. A package's `site` stays uncached, since `prose build` publishes the last commit, which the cache can't see. To add a step, name its script in `all`'s `dependsOn`. A step that needs another first is a task named for its place, since a task can't share a script's name, with `dependsOn: ["built"]` or `["tested"]`. The first step to fail stops the others, and a stopped step writes nothing to the cache. So a second failure shows only once the first is fixed, in CI too, since `vp run` has no flag to run every step. The fix writes the shared tasks and their caches.
@@ -301,7 +301,7 @@ A package is any repository whose `package.json` isn't private, like markz, pros
 
 - [`releases-files`]{#releases-files}: a package has [the reference's package/](../reference/package/README.md) files, unchanged: the release workflow, `.github/notes.yml` and the `label` workflow. The fix writes them whole, and deletes a leftover `.github/release.yml`.
 - [`releases-packing`]{#releases-packing}: a package packs `dist` with publint, strict, as `pack.publint: { strict: true }`. `files` is `["dist"]` and what the package reads as it runs, `prepack` is `pnpm run build`, and `publishConfig.access` is `public`. The fix writes the fields.
-- [`releases-types`]{#releases-types}: a package's `pack` sets `dts: { generator: "oxc" }`, so `vp pack` writes the `.d.ts` files and fails on an export whose type isn't written out. A package has no `typescript` dependency.
+- [`releases-types`]{#releases-types}: a package's `pack` sets `dts: { generator: "oxc" }`, so `vp pack` writes the `.d.ts` files and fails on an export whose type isn't written out.
 - [`releases-bundled`]{#releases-bundled}: our own packages bundle markz as a dev dependency, rather than depend on it. Each then releases on its own, and taking a new markz takes a release.
 
 To release, run `pnpm craftz release X.Y.Z --notes "…"`, with what to change when upgrading as the notes. Merging the pull request it opens is the release. The workflow runs `verify`, stages the tarball on npm, tags the commit and publishes a GitHub Release. The owner then approves the staged version with 2FA, so a merge alone can't reach users.

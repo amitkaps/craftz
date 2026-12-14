@@ -156,6 +156,98 @@ test("only an ignored library is on a pre-release, at an exact build", () => {
   ]);
   expect(ignored("")).toEqual(["gofish is on a pre-release, 0.0.9-nightly.1"]);
   expect(drift({ zod: "^4.0.0", vite: "npm:@voidzero-dev/vite-plus-core@1.3.0" })).toBeUndefined();
+  // A tool the reference pins on a pre-release is that build, and no other.
+  const tsrs = VERSIONS["tsrs"] ?? "";
+  expect(drift({ tsrs })).toEqual([]);
+  expect(drift({ tsrs: `^${tsrs}` })).toEqual([`tsrs is on a pre-release, ^${tsrs}`]);
+});
+
+// svelte-check loads tsrs from the project, so it has to be the build Vite+ type-checks with.
+test("the reference's tsrs is the one Vite+ depends on", () => {
+  const vite = JSON.parse(
+    readFileSync(new URL("../node_modules/vite-plus/package.json", import.meta.url), "utf8"),
+  ) as { dependencies: Record<string, string> };
+  expect(VERSIONS["vite-plus"]).toBe(standard.devDependencies?.["vite-plus"]);
+  expect(`=${VERSIONS["tsrs"]}`).toBe(vite.dependencies["tsrs"]);
+});
+
+test("no repository installs typescript, and the fix removes each build of it", () => {
+  const dir = tmp("craftz-typescript-");
+  const rule = RULES.find((r) => r.id === "tools-typescript");
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({
+      dependencies: { zod: "4.0.0" },
+      devDependencies: { typescript: "^6.0.3", "@typescript/native": "npm:typescript@7" },
+    }),
+  );
+  const drift = () =>
+    rule?.check({
+      deps: { ...readPkg(dir).dependencies, ...readPkg(dir).devDependencies },
+    } as unknown as Repo)?.drift;
+  expect(drift()).toEqual([
+    "has typescript, which no check needs, since Vite+ type-checks with tsrs",
+    "has @typescript/native, which no check needs, since Vite+ type-checks with tsrs",
+  ]);
+  for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  expect(readPkg(dir).devDependencies).toEqual({});
+  expect(readPkg(dir).dependencies).toEqual({ zod: "4.0.0" });
+  expect(drift()).toEqual([]);
+});
+
+test("a SvelteKit repository checks .svelte types with tsrs through craftz's tsconfig.svelte.json", () => {
+  const dir = tmp("craftz-svelte-check-");
+  const rule = RULES.find((r) => r.id === "tools-svelte-check");
+  const kit = { devDependencies: { "@sveltejs/kit": "3.5.2", tsrs: "7.0.0" } };
+  writeFileSync(join(dir, "package.json"), JSON.stringify(kit));
+  const repo = () => {
+    const pkg = readPkg(dir);
+    const svelte = join(dir, "tsconfig.svelte.json");
+    const files = existsSync(svelte)
+      ? { "tsconfig.svelte.json": readFileSync(svelte, "utf8") }
+      : {};
+    return { pkg, deps: { ...pkg.devDependencies }, files } as unknown as Repo;
+  };
+  expect(rule?.check(repo())?.drift).toEqual([
+    "no tsconfig.svelte.json",
+    `tsrs is 7.0.0, not ${VERSIONS["tsrs"]}`,
+    `@sveltejs/ts-content-mapper is undefined, not ${VERSIONS["@sveltejs/ts-content-mapper"]}`,
+  ]);
+  for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  expect(rule?.check(repo())?.drift).toEqual([]);
+  expect(Object.keys(readPkg(dir).devDependencies ?? {})).toEqual([
+    "@sveltejs/kit",
+    "@sveltejs/ts-content-mapper",
+    "tsrs",
+  ]);
+  // A repository without SvelteKit has neither.
+  expect(rule?.check({ pkg: {}, deps: {}, files: {} } as unknown as Repo)).toBeUndefined();
+});
+
+test("a SvelteKit tsconfig extends $app/tsconfig and adds $app/types, and the fix writes both", () => {
+  const dir = tmp("craftz-kit-tsconfig-");
+  const rule = RULES.find((r) => r.id === "tools-tsconfig");
+  const pkg = { devDependencies: { "@sveltejs/kit": "3.5.2" } };
+  writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
+  const file = join(dir, "tsconfig.json");
+  const drift = () =>
+    rule?.check({ pkg, files: { "tsconfig.json": readFileSync(file, "utf8") } } as unknown as Repo)
+      ?.drift;
+  const { compilerOptions } = JSON.parse(readFileSync(join(here, "tsconfig.json"), "utf8")) as {
+    compilerOptions: Record<string, unknown>;
+  };
+  writeFileSync(file, JSON.stringify({ compilerOptions, include: ["src"] }));
+  expect(drift()).toEqual([
+    "tsconfig.json doesn't extend $app/tsconfig",
+    'compilerOptions.types is ["node"], not ["node","$app/types"]',
+  ]);
+  for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+    extends: "$app/tsconfig",
+    compilerOptions: { ...compilerOptions, types: ["node", "$app/types"] },
+    include: ["src"],
+  });
+  expect(drift()).toEqual([]);
 });
 
 test("a peer vite-plus is the reference's version as a floor, and the fix moves it", () => {
@@ -526,6 +618,40 @@ test("check runs vp check to the end, then prose check and craftz check after a 
     "svelte-kit sync && vp check --continue-on-error && svelte-check && pnpm prose check && pnpm craftz check",
   );
   expect(drift()).toEqual([]);
+});
+
+test("a SvelteKit check runs svelte-check with tsrs after vp check, and the fix writes it where it stands", () => {
+  const dir = tmp("craftz-svelte-step-");
+  const file = join(dir, "package.json");
+  const rule = RULES.find((r) => r.id === "scripts-check");
+  const write = (check: string) =>
+    writeFileSync(
+      file,
+      JSON.stringify({
+        scripts: { check },
+        devDependencies: { "vite-plus": "0.0.0", "@sveltejs/kit": "3.5.2" },
+      }),
+    );
+  const read = () => JSON.parse(readFileSync(file, "utf8")) as Pkg;
+  const drift = () => rule?.check({ pkg: read(), vitePlus: "0.0.0" } as Repo)?.drift;
+  const fixed = (check: string) => {
+    write(check);
+    for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+    expect(drift()).toEqual([]);
+    return read().scripts?.["check"];
+  };
+  const svelte = "svelte-check --tsgo --tsconfig ./tsconfig.svelte.json";
+  const tail = "pnpm prose check && pnpm craftz check";
+  write(`svelte-kit sync && vp check --continue-on-error && ${tail}`);
+  expect(drift()).toEqual([`check doesn't run ${svelte}`]);
+  expect(fixed(`svelte-kit sync && vp check --continue-on-error && ${tail}`)).toBe(
+    `svelte-kit sync && vp check --continue-on-error && ${svelte} && ${tail}`,
+  );
+  expect(
+    fixed(
+      `vp check --continue-on-error && svelte-check --tsgo --tsconfig ./tsconfig.json && ${tail}`,
+    ),
+  ).toBe(`vp check --continue-on-error && ${svelte} && ${tail}`);
 });
 
 test("fix runs the repository's own generators after vp check --fix, and the fix keeps only those", () => {
@@ -1139,9 +1265,12 @@ test("a wrangler config is no Worker, and cloudflare-config names it, held or no
   expect(drift({})).toBeUndefined();
 });
 
-test("the reference is on no pre-release", () => {
+// tsrs is the one, since it's the build Vite+ type-checks with, as its own test says.
+test("the reference is on no pre-release but tsrs", () => {
   const deps = { ...standard.dependencies, ...standard.devDependencies };
-  expect(Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""))).toEqual([]);
+  expect(Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""))).toEqual([
+    "tsrs",
+  ]);
 });
 
 test("a package's ruleset requires ci and label from Actions, and any other's no check", () => {
@@ -1183,11 +1312,14 @@ test("a repository that isn't a package has no CI workflow, and the fix deletes 
 
 test("a tsconfig writes out the reference's options and its own include, and the fix writes it so", () => {
   const dir = tmp("craftz-tsconfig-");
+  writeFileSync(join(dir, "package.json"), "{}");
   const file = join(dir, "tsconfig.json");
   const rule = RULES.find((r) => r.id === "tools-tsconfig");
   const drift = () =>
-    rule?.check({ files: { "tsconfig.json": readFileSync(file, "utf8") } } as unknown as Repo)
-      ?.drift;
+    rule?.check({
+      pkg: {},
+      files: { "tsconfig.json": readFileSync(file, "utf8") },
+    } as unknown as Repo)?.drift;
   const { compilerOptions } = JSON.parse(readFileSync(join(here, "tsconfig.json"), "utf8")) as {
     compilerOptions: Record<string, unknown>;
   };
@@ -1251,9 +1383,9 @@ test("a dependency pnpm leaves alone is the repository's own, and the fix keeps 
   expect(drift(held, { "@observablehq/plot": "^0.6.17" })).toEqual([
     "@observablehq/plot is ^0.6.17, which lets a fresh install take a newer release",
   ]);
-  expect(
-    drift(held.replace('@observablehq/plot"', 'typescript"'), { typescript: "6.0.0" }),
-  ).toEqual(["typescript is a tool craftz moves, so hold its rule instead"]);
+  expect(drift(held.replace('@observablehq/plot"', 'tsrs"'), { tsrs: "7.0.0" })).toEqual([
+    "tsrs is a tool craftz moves, so hold its rule instead",
+  ]);
   expect(rule("tools-ignored").check(repoOf(workspace))).toBeUndefined();
   // A line outside the shape is reported and never guessed at.
   expect(drift(held.replace('- "@observablehq', '* "@observablehq'))).toEqual([

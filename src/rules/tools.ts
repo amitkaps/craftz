@@ -14,13 +14,14 @@ import {
   CRAFTZ,
   type Pkg,
   here,
+  onSvelteKit,
   read,
   readPkg,
   versionsIn,
   VERSIONS,
   standard,
 } from "../reference.ts";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { at, exported, jsonc, literal, valueAt } from "../config.ts";
 import { type Worker, workerIn } from "../worker.ts";
 import { unlike, withValues } from "../edit.ts";
@@ -40,13 +41,18 @@ import {
   WORKSPACE,
   heldIn,
   pin,
+  owned,
+  same,
+  SVELTE_TSCONFIG,
 } from "./shared.ts";
 
 /** @prose
  * # The toolchain
  *
  * A repository's `tsconfig.json` writes out the compiler options of
- * [the reference's](../../reference/tsconfig.json), and its own `include`. It extends nothing.
+ * [the reference's](../../reference/tsconfig.json), and its own `include`. It extends nothing but
+ * SvelteKit's `$app/tsconfig`, whose paths and `rootDirs` SvelteKit writes, and a SvelteKit one
+ * adds the `$app/types` SvelteKit generates to `types`.
  *
  * So the editor and `vp check` read the options from the file, and the types work without craftz
  * installed. It's parsed as [config.ts](../config.ts) parses a config, which takes the comments
@@ -62,6 +68,13 @@ export const OPTIONS = (JSON.parse(read(join(here, "tsconfig.json"))) as { compi
   .compilerOptions;
 
 export type Tsconfig = { compilerOptions?: Json; include?: unknown } & Json;
+
+// What a SvelteKit repository's tsconfig extends, and the types SvelteKit generates.
+const KIT = { extends: "$app/tsconfig", types: "$app/types" };
+
+/** The options a repository's tsconfig writes, with SvelteKit's types in a SvelteKit one. */
+const optionsFor = (kit: boolean): Json =>
+  kit ? { ...OPTIONS, types: [...(OPTIONS["types"] as string[]), KIT.types] } : OPTIONS;
 
 export function tsconfigIn(text: string): Tsconfig | undefined {
   const parsed = jsonc(text);
@@ -166,23 +179,28 @@ export const TOOLCHAIN_RULES: Rule[] = [
   {
     id: "tools-tsconfig",
     holdable: true,
-    check: ({ files }) => {
+    check: ({ files, pkg }) => {
       const tsconfig = files["tsconfig.json"];
       if (!tsconfig) return drifted(["no tsconfig.json"]);
       const parsed = tsconfigIn(tsconfig);
       if (!parsed) return drifted(["tsconfig.json can't be parsed"]);
+      const kit = onSvelteKit(pkg);
+      const allowed = ["compilerOptions", "include", ...(kit ? ["extends"] : [])];
       const drift = Object.keys(parsed)
-        .filter((key) => !["compilerOptions", "include"].includes(key))
+        .filter((key) => !allowed.includes(key))
         .map((key) => `tsconfig.json sets ${key}`);
+      if (kit && parsed["extends"] !== KIT.extends)
+        drift.push(`tsconfig.json doesn't extend ${KIT.extends}`);
+      const options = optionsFor(kit);
       const own = parsed.compilerOptions ?? {};
-      for (const [key, want] of Object.entries(OPTIONS)) {
+      for (const [key, want] of Object.entries(options)) {
         if (JSON.stringify(own[key]) !== JSON.stringify(want)) {
           drift.push(
             `compilerOptions.${key} is ${JSON.stringify(own[key])}, not ${JSON.stringify(want)}`,
           );
         }
       }
-      for (const key of Object.keys(own).filter((key) => !(key in OPTIONS))) {
+      for (const key of Object.keys(own).filter((key) => !(key in options))) {
         drift.push(`compilerOptions sets ${key}, which the rules don't`);
       }
       return drifted(drift);
@@ -196,8 +214,10 @@ export const TOOLCHAIN_RULES: Rule[] = [
         // left to fix by hand.
         const parsed = text.trim() ? tsconfigIn(text) : {};
         if (!parsed) return;
+        const kit = onSvelteKit(readPkg(dir));
         writeJson(path, {
-          compilerOptions: OPTIONS,
+          ...(kit ? { extends: KIT.extends } : {}),
+          compilerOptions: optionsFor(kit),
           ...(parsed.include ? { include: parsed.include } : {}),
         });
       },
@@ -380,6 +400,61 @@ export const vitePlus = VERSIONS["vite-plus"];
 
 const pnpm = standard.packageManager?.replace(/^pnpm@/, "");
 
+/** @prose
+ * # TypeScript without typescript
+ *
+ * Vite+ type-checks with tsrs, oxc's Rust port of TypeScript 7, so no repository installs the
+ * `typescript` package or one of TypeScript's own native builds. `svelte-check --tsgo` loads tsrs
+ * too, at the version Vite+ pins, which the reference names and a test holds to Vite+'s.
+ *
+ * tsrs reads a `.svelte` file through SvelteKit's content mapper, which a tsconfig registers. `vp
+ * check` refuses a tsconfig that registers one, so the mapper is in `tsconfig.svelte.json`, which
+ * extends `tsconfig.json` and is the one `svelte-check` reads. A SvelteKit repository has both
+ * tools at the reference's version, and craftz's file.
+ */
+const COMPILERS = ["typescript", "@typescript/native", "@typescript/native-preview"];
+const SVELTE_TOOLS = ["tsrs", "@sveltejs/ts-content-mapper"];
+
+const svelteCheck: Rule = {
+  id: "tools-svelte-check",
+  holdable: true,
+  check: ({ pkg, deps, files }) => {
+    if (!onSvelteKit(pkg)) return undefined;
+    const have = files[SVELTE_TSCONFIG];
+    const want = owned(SVELTE_TSCONFIG, { svelte: true }, here);
+    return drifted([
+      ...(!have
+        ? [`no ${SVELTE_TSCONFIG}`]
+        : same(SVELTE_TSCONFIG, have, want)
+          ? []
+          : [`${SVELTE_TSCONFIG} differs from craftz's`]),
+      ...SVELTE_TOOLS.flatMap((name) =>
+        deps[name] === VERSIONS[name] ? [] : [`${name} is ${deps[name]}, not ${VERSIONS[name]}`],
+      ),
+    ]);
+  },
+  fix: {
+    in: "files",
+    apply: (dir, std) => {
+      const pkg = readPkg(dir);
+      if (!onSvelteKit(pkg)) return;
+      const want = owned(SVELTE_TSCONFIG, { svelte: true }, std);
+      const path = join(dir, SVELTE_TSCONFIG);
+      if (!same(SVELTE_TSCONFIG, read(path), want)) writeFileSync(path, want);
+      const versions = versionsIn(std);
+      const dev: Record<string, string> = { ...pkg.devDependencies };
+      for (const name of SVELTE_TOOLS) {
+        const version = versions[name];
+        if (version && !pkg.dependencies?.[name]) dev[name] = version;
+      }
+      pkg.devDependencies = Object.fromEntries(
+        Object.entries(dev).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      writePkg(dir, pkg);
+    },
+  },
+};
+
 export const VERSION_RULES: Rule[] = [
   {
     id: "tools-node",
@@ -464,7 +539,29 @@ export const VERSION_RULES: Rule[] = [
       },
     },
   },
-  version("tools-typescript", "typescript"),
+  {
+    id: "tools-typescript",
+    holdable: true,
+    check: ({ deps }) =>
+      drifted(
+        COMPILERS.filter((name) => deps[name]).map(
+          (name) => `has ${name}, which no check needs, since Vite+ type-checks with tsrs`,
+        ),
+      ),
+    fix: {
+      in: "files",
+      apply: (dir) => {
+        const pkg = readPkg(dir);
+        const has = (field: "dependencies" | "devDependencies") =>
+          COMPILERS.some((name) => pkg[field]?.[name]);
+        if (!has("dependencies") && !has("devDependencies")) return;
+        for (const field of ["dependencies", "devDependencies"] as const)
+          for (const name of COMPILERS) delete pkg[field]?.[name];
+        writePkg(dir, pkg);
+      },
+    },
+  },
+  svelteCheck,
   atLeast("tools-prose", "@amitkaps/prose"),
   atLeast("tools-markz", "@amitkaps/markz"),
   // No tool keeps a repository from craftz, so its version can't be held.
@@ -481,6 +578,8 @@ export const VERSION_RULES: Rule[] = [
       const ignored = (text ? heldIn(text).held : []).filter((it) => it.reason);
       return drifted(
         pre.flatMap(([name, value]) => {
+          // A tool the reference pins on a pre-release, like tsrs, is that exact build.
+          if (VERSIONS[name] === value) return [];
           if (!ignored.some((it) => it.name === name))
             return [`${name} is on a pre-release, ${value}`];
           return /^\d/.test(value) ? [] : [`${name} is ${value}, not an exact build`];

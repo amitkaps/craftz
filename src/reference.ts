@@ -26,6 +26,9 @@ export const graduated = (beta: string, latest: string): boolean =>
 
 export const isCraftz = (pkg: Pkg): boolean => pkg.name === CRAFTZ;
 
+export const onSvelteKit = (pkg: Pkg): boolean =>
+  Boolean(pkg.dependencies?.["@sveltejs/kit"] ?? pkg.devDependencies?.["@sveltejs/kit"]);
+
 /** A script's steps, the commands it chains with `&&`. */
 export const steps = (script: string): string[] => script.split("&&").map((it) => it.trim());
 
@@ -124,7 +127,8 @@ export const nodeMajor = /\d+/.exec(standard.engines?.node ?? "")?.[0];
 export const TOOLS = [
   "@types/node",
   "@playwright/test",
-  "typescript",
+  "tsrs",
+  "@sveltejs/ts-content-mapper",
   "@amitkaps/prose",
   "@amitkaps/markz",
   "cf",

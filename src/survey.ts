@@ -47,6 +47,7 @@ const FILES = [
   "package.json",
   "pnpm-workspace.yaml",
   "tsconfig.json",
+  "tsconfig.svelte.json",
   "vite.config.ts",
   "playwright.config.ts",
   ".gitignore",

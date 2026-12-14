@@ -146,8 +146,7 @@ A hold is a field in the repository's `craftz.config.ts`, from a rule's id to it
 ```ts
 export default {
   hold: {
-    "tools-typescript":
-      "SvelteKit and svelte-check take TypeScript 7 from 7.1 only. Move when 7.1 is out.",
+    "tools-vite-plus": "A plugin's types fail on Vite+ 1.10. Move when the plugin takes it.",
   },
 };
 ```
@@ -156,7 +155,7 @@ A note that reads npm, like a newer craftz, is `status`'s, not `check`'s, so a `
 
 ## Versions come with craftz
 
-Each craftz release carries the versions of the tools it was tested with, like Vite+, TypeScript, prose and markz, in [the reference](../reference/package.json). `craftz upgrade` adds the latest craftz and runs its `craftz fix`, which writes them into the repository, so moving craftz is the one change that moves the rest. A tool's new major is a breaking craftz release.
+Each craftz release carries the versions of the tools it was tested with, like Vite+, prose and markz, in [the reference](../reference/package.json). `craftz upgrade` adds the latest craftz and runs its `craftz fix`, which writes them into the repository, so moving craftz is the one change that moves the rest. A tool's new major is a breaking craftz release.
 
 ## Every repository at once
 
