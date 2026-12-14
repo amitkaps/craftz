@@ -72,12 +72,9 @@ export const RELEASES_RULES: Rule[] = [
   },
   {
     id: "releases-types",
-    check: ({ pkg, deps, files }) => {
+    check: ({ pkg, files }) => {
       if (pkg.private) return undefined;
-      return drifted([
-        ...(deps.typescript ? ["has typescript, which Oxc's types don't need"] : []),
-        ...unruled(files["vite.config.ts"] ?? "", { pack: { dts: PACKED["dts"] } }),
-      ]);
+      return drifted(unruled(files["vite.config.ts"] ?? "", { pack: { dts: PACKED["dts"] } }));
     },
     fix: {
       in: "files",

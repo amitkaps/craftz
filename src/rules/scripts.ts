@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Pkg, isCraftz, readPkg, standard, read, steps } from "../reference.ts";
+import { type Pkg, isCraftz, onSvelteKit, readPkg, standard, read, steps } from "../reference.ts";
 import { allRuns, pinsRootDirs, uncached, withCached, withRootDirs, withVerify } from "../edit.ts";
 import { type Worker, workerIn } from "../worker.ts";
 import type { Rule } from "../rules.ts";
@@ -51,6 +51,19 @@ export const VP_CHECK = "vp check --continue-on-error";
 // can check, so its prose check is a task of its own.
 export const checkedBy = (pkg: Pkg): string[] =>
   pkg.name === PROSE ? ["pnpm craftz check"] : ["pnpm prose check", "pnpm craftz check"];
+// How a SvelteKit repository checks its `.svelte` files' types: with tsrs, through the content
+// mapper `tsconfig.svelte.json` registers, as `tools-svelte-check` says.
+export const SVELTE_CHECK = "svelte-check --tsgo --tsconfig ./tsconfig.svelte.json";
+// A step that runs svelte-check some other way, which the fix rewrites where it stands.
+const isSvelteCheck = (step: string): boolean => /(^|\s)svelte-check(\s|$)/.test(step);
+// A SvelteKit check's svelte-check step, as written, after `vp check`.
+function withSvelteCheck(pkg: Pkg, kept: string[]): string[] {
+  if (!onSvelteKit(pkg)) return kept;
+  const at = kept.findIndex(isSvelteCheck);
+  if (at >= 0) return kept.map((step, n) => (n === at ? SVELTE_CHECK : step));
+  const after = kept.indexOf(VP_CHECK) + 1;
+  return [...kept.slice(0, after), SVELTE_CHECK, ...kept.slice(after)];
+}
 // The scripts `all` runs, of those the repository has.
 export const allFor = (pkg: Pkg): string[] =>
   ["check", "test", "build", "site"].filter((name) => pkg.scripts?.[name]);
@@ -97,8 +110,6 @@ const OUT_DIRS: Record<string, string> = {
 export const SVELTEKIT_SCRIPTS = Object.keys(OUT_DIRS);
 export const sveltekitOut = (script: string): string =>
   `SVELTEKIT_OUT_DIR=.svelte-kit/${OUT_DIRS[script]}`;
-export const onSvelteKit = (pkg: Pkg): boolean =>
-  Boolean(pkg.dependencies?.["@sveltejs/kit"] ?? pkg.devDependencies?.["@sveltejs/kit"]);
 // Install runs `prepare`, so the shared tsconfig is written before any task reads it.
 const preparesSync = (pkg: Pkg): boolean =>
   steps(pkg.scripts?.prepare ?? "").some((step) => step.startsWith("svelte-kit sync"));
@@ -182,8 +193,10 @@ export const SCRIPT_RULES: Rule[] = [
       const check = pkg.scripts?.check;
       if (!vitePlus || !check) return undefined;
       const bare = steps(check).includes("vp check");
+      const svelte = onSvelteKit(pkg) && !steps(check).includes(SVELTE_CHECK);
       return drifted([
         ...(bare ? ["check runs vp check without --continue-on-error"] : []),
+        ...(svelte ? [`check doesn't run ${SVELTE_CHECK}`] : []),
         ...[...(bare ? [] : [VP_CHECK]), ...checkedBy(pkg)]
           .filter((step) => !steps(check).includes(step))
           .map((step) => `check doesn't run ${step}`),
@@ -197,7 +210,10 @@ export const SCRIPT_RULES: Rule[] = [
         const pkg = readPkg(dir);
         const check = pkg.scripts?.check;
         if (!check || !onVitePlus(pkg)) return;
-        const kept = steps(check).map((step) => (step === "vp check" ? VP_CHECK : step));
+        const kept = withSvelteCheck(
+          pkg,
+          steps(check).map((step) => (step === "vp check" ? VP_CHECK : step)),
+        );
         const missing = checkedBy(pkg).filter((step) => !kept.includes(step));
         const next = [...kept, ...missing].join(" && ");
         if (next === steps(check).join(" && ")) return;
