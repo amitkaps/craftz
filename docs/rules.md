@@ -93,7 +93,7 @@ One `vite.config.ts`, run through `vp`, covers dev, build, format, lint, test an
   },
   ```
 
-- [`tools-tsconfig`]{#tools-tsconfig}: every `tsconfig.json` writes out [the reference's](../reference/tsconfig.json) compiler options, extends nothing, and sets its own `include`. The options are strict, check JavaScript as TypeScript, and keep to `erasableSyntaxOnly`, so Node runs a `.ts` script with no build.
+- [`tools-tsconfig`]{#tools-tsconfig}: every `tsconfig.json` writes out [the reference's](../reference/tsconfig.json) compiler options, extends nothing, and sets its own `include`. The options are strict, check JavaScript as TypeScript, and keep to `erasableSyntaxOnly`, so Node runs a `.ts` script with no build. `exactOptionalPropertyTypes` tells a key left out from one set to `undefined`, so a type that allows both says `?: T | undefined`.
 - [`tools-playwright-config`]{#tools-playwright-config}: a `playwright.config.ts` sets `retries: 0`, `use: { trace: "retain-on-failure" }` and `forbidOnly: true`. A flaky test then fails and gets fixed, each failure keeps its trace, and a stray `test.only` fails on a laptop too. The fix writes each value.
 
 **Yours.** Your own lint rules, categories, plugins and ignore patterns, beside the shared ones. Ban an import with `no-restricted-imports` and a message, rather than a test that reads source. A block the config works out, like `lint: shared`, is set by hand.

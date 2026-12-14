@@ -34,11 +34,11 @@ import { steps } from "./reference.ts";
 export type Worker = {
   file: string;
   name: string;
-  domain?: string;
+  domain: string | undefined;
   workersDev: boolean;
   previewUrls: boolean;
   /** The folder `ship` uploads, or the one a config not yet moved names. */
-  directory?: string;
+  directory: string | undefined;
   /** Where the config still names the folder, as cf's config no longer does. */
   namesFolder: boolean;
   deploys: "static" | "app";

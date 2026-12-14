@@ -32,9 +32,9 @@ export type Part = { name: string; read: () => Promise<string[]>; write: () => s
 export type Target = {
   repo: string;
   pkg: Pkg;
-  site?: Worker;
+  site?: Worker | undefined;
   // Why the Worker can't be read or written, like `cf` not being logged in.
-  noCloudflare?: string;
+  noCloudflare?: string | undefined;
 };
 
 // The rules with a fix on GitHub, like `github-rules`, are checked as the survey checks them.

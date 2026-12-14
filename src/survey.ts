@@ -143,8 +143,8 @@ export type Repo = {
   departures: Departures | string;
   files: Files;
   deps: Record<string, string>;
-  vitePlus?: string;
-  worker?: Worker;
+  vitePlus?: string | undefined;
+  worker?: Worker | undefined;
   // Left out for a folder that isn't on GitHub yet.
   rules?: BranchRule[] | Error;
   labels?: string[] | Error;
@@ -164,7 +164,7 @@ export type Repo = {
  * that couldn't be made says why in `unchecked`, with no drift.
  */
 export type Finding = {
-  value?: string;
+  value?: string | undefined;
   drift: string[];
   held?: string;
   unchecked?: string;
@@ -267,7 +267,9 @@ function repoOf(files: Files): Repo {
  * a laptop. Branch rules and labels aren't read, since they're settings, which `craftz settings`
  * reads and writes. The holds are the folder's own, in its `craftz.config.ts`.
  */
-export async function checkFolder(dir: string): Promise<{ findings: Finding[]; worker?: Worker }> {
+export async function checkFolder(
+  dir: string,
+): Promise<{ findings: Finding[]; worker: Worker | undefined }> {
   const it = { ...repoOf(fromDisk(dir)), dir };
   return { findings: holding(it), worker: it.worker };
 }

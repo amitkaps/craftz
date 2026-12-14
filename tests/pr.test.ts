@@ -252,7 +252,8 @@ test("a merge says what CI took, the runs a fall behind added, and the wait afte
   };
   expect(timingOf(pr)).toBe("CI took 45s, merged 12m 0s after it passed");
   expect(timingOf(pr, 1)).toBe("CI took 45s, ran 2 times, merged 12m 0s after it passed");
-  expect(timingOf({ ...pr, mergedAt: undefined, statusCheckRollup: [] })).toBe("");
+  const { mergedAt: _merged, ...open } = pr;
+  expect(timingOf({ ...open, statusCheckRollup: [] })).toBe("");
   // A status starts and ends at once, so it has no time, and a check the ruleset doesn't require
   // may finish after the merge.
   const posted = {
