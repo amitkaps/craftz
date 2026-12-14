@@ -68,9 +68,10 @@ test("oxlint finds the places over each band, and a test file may be long", () =
   );
 });
 
-// Each read is a Node process that loads Vite+, four in all. That's a second and a half alone, and
-// beside `vp check` and the other tests in verify it passed Vitest's 5 seconds. So its limit is
-// set for what it does, as the code health test's is.
+// A list the config writes whole is read from the file, and each other read is a Node process
+// that loads Vite+, three in all. That's over a second alone, and beside `vp check` and the other
+// tests in verify it passed Vitest's 5 seconds. So its limit is set for what it does, as the code
+// health test's is.
 test(
   "the files the lint leaves out are read as Vite+ reads the config, however it's written",
   {
@@ -88,8 +89,11 @@ test(
       "vite.config.ts": "export default ({ mode }) => ({ lint: { ignorePatterns: [mode] } });\n",
     });
     expect(lintIgnored(moded)).toEqual(["development"]);
-    // A config that can't load fails, rather than measure what its lint leaves out.
-    const broken = repository({ "vite.config.ts": 'import "./missing.ts";\nexport default {};\n' });
+    // A config that can't load fails, where only loading it can say what its lint leaves out.
+    const broken = repository({
+      "vite.config.ts":
+        'import { left } from "./missing.ts";\nexport default { lint: { ignorePatterns: left } };\n',
+    });
     expect(lintIgnored(broken)).toMatch(/^vite.config.ts can't be loaded: /);
   },
 );

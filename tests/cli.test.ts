@@ -23,6 +23,7 @@ import { beforeAll, expect, inject, test } from "vite-plus/test";
 import { departuresAt, departuresText } from "../src/departures.ts";
 import { write } from "../src/new.ts";
 import { commands } from "../src/stated.ts";
+import { type Command, type Script, SCRIPTS, reading } from "../src/args.ts";
 import { usePacked } from "./packed.ts";
 
 const dir = join(tmp("craftz-cli-"), "example");
@@ -257,75 +258,96 @@ test("help reads usage from the package", () => {
   expect([none.status, none.stderr]).toEqual([1, expect.stringContaining("no command `nothing`")]);
 });
 
-test("every command prints its help for --help, and -h is the same flag", () => {
-  const asked = [...commands().commands.map((c) => [c.id, "--help"]), ["pr", "-h"]];
-  for (const [id, flag] of asked) {
-    const out = craftz(id ?? "", flag ?? "");
-    expect([id, flag, out.status, out.stdout]).toEqual([
-      id,
-      flag,
-      0,
-      expect.stringContaining(`craftz ${id}`),
-    ]);
-  }
-}, 60_000);
+// Each command and script reads its arguments with `reading`, so every one is read here in one
+// process, and the tests below start the CLI only to show it prints and exits what that gives.
+const names = [
+  ...commands().commands.map((c) => c.id as Command),
+  ...(Object.keys(SCRIPTS) as Script[]),
+];
 
-test("every command refuses an option it doesn't take and the word help, in a line", () => {
-  // Each runs in a repository, so one that read the word as a folder or a title would act on it.
-  const asked = commands().commands.flatMap((c) =>
-    ["--nope", "help"]
-      .filter((arg) => !(c.id === "help" && arg === "help"))
-      .map((arg) => [c.id, arg]),
-  );
-  for (const [id, arg] of asked) {
-    const out = craftz(id ?? "", arg ?? "");
-    expect([id, arg, out.status, /node:|\n\s+at |<anonymous_script>/.test(out.stderr)]).toEqual([
-      id,
-      arg,
-      1,
-      false,
-    ]);
-    expect([id, arg, out.stderr.trim() !== ""]).toEqual([id, arg, true]);
-    // The word help is refused with what to run instead, since that is what was being looked for.
-    if (arg === "help") {
-      expect([id, out.stderr]).toEqual([
-        id,
-        expect.stringMatching(/no help word\. Run `[^`]+ --help` for what it does/),
+test("every command and script gives its help for --help, and -h is the same flag", () => {
+  for (const name of names) {
+    for (const flag of ["--help", "-h"]) {
+      const read = reading(name, [flag]);
+      expect([name, flag, "help" in read && read.help]).toEqual([
+        name,
+        flag,
+        expect.stringContaining(name in SCRIPTS ? `pnpm ${name}` : `craftz ${name}`),
       ]);
     }
   }
-}, 60_000);
+});
+
+test("every command and script refuses an option it doesn't take and the word help, in a line", () => {
+  // Each runs in a repository, so one that read the word as a folder or a title would act on it.
+  for (const name of names) {
+    for (const arg of ["--nope", "-x", "help"].filter(
+      (it) => !(name === "help" && it === "help"),
+    )) {
+      const read = reading(name, [arg]);
+      const refused = "refused" in read ? read.refused : "";
+      expect([name, arg, refused.trim() !== "", refused.includes("\n")]).toEqual([
+        name,
+        arg,
+        true,
+        false,
+      ]);
+      // The word help is refused with what to run instead, since that is what was being looked for.
+      if (arg === "help") {
+        expect([name, refused]).toEqual([
+          name,
+          expect.stringMatching(/no help word\. Run `[^`]+ --help` for what it does/),
+        ]);
+      }
+    }
+  }
+});
+
+test("the CLI prints a command's help and exits 0, and a refusal on stderr with 1", () => {
+  for (const [id, flag] of [
+    ["check", "--help"],
+    ["pr", "-h"],
+  ] as const) {
+    const out = craftz(id, flag);
+    expect([id, out.status, out.stdout]).toEqual([id, 0, expect.stringContaining(`craftz ${id}`)]);
+  }
+  for (const [id, arg] of [
+    ["gone", "--nope"],
+    ["fix", "help"],
+  ] as const) {
+    const out = craftz(id, arg);
+    // A refusal is one line, not a stack trace.
+    expect([id, out.status, /node:|\n\s+at |<anonymous_script>/.test(out.stderr)]).toEqual([
+      id,
+      1,
+      false,
+    ]);
+    expect(out.stderr).toContain(`${id} --help`);
+  }
+});
 
 test("align and bump print their help, and refuse what they don't take, before any run", () => {
   const root = join(import.meta.dirname, "..");
   const align = (...args: string[]) =>
     spawnSync("node", ["src/align.ts", ...args], { cwd: root, encoding: "utf8", timeout: 20_000 });
-
-  for (const flag of ["--help", "-h"]) {
-    const aligned = align(flag);
-    expect([flag, aligned.status, aligned.stdout]).toEqual([
-      flag,
-      0,
-      expect.stringContaining("pnpm align --candidate"),
-    ]);
-    const bumped = align("craftz", flag);
-    expect([flag, bumped.status, bumped.stdout]).toEqual([
-      flag,
-      0,
-      expect.stringContaining("The reference pins the versions"),
-    ]);
-  }
-
-  // A flag align doesn't take, and the word help, are refused, since each would read as a name.
-  for (const arg of ["--nope", "-x", "help"]) {
-    const refused = align(arg);
-    expect([arg, refused.status, refused.stderr]).toEqual([
-      arg,
-      1,
-      expect.stringContaining("pnpm align --help"),
-    ]);
-  }
-}, 60_000);
+  const aligned = align("--help");
+  expect([aligned.status, aligned.stdout]).toEqual([
+    0,
+    expect.stringContaining("pnpm align --candidate"),
+  ]);
+  // `pnpm bump` runs align.ts with craftz first, which reads the rest as bump's.
+  const bumped = align("craftz", "-h");
+  expect([bumped.status, bumped.stdout]).toEqual([
+    0,
+    expect.stringContaining("The reference pins the versions"),
+  ]);
+  // A flag align doesn't take is refused, since it would read as a name.
+  const refused = align("--nope");
+  expect([refused.status, refused.stderr]).toEqual([
+    1,
+    expect.stringContaining("pnpm align --help"),
+  ]);
+});
 
 test("the word help after pr or release is an error, and never starts a branch", () => {
   const pr = craftz("pr", "help");

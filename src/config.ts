@@ -121,3 +121,90 @@ export function jsonc(text: string): unknown {
   const object = exported(`export default ${text}`);
   return object ? literal(object) : undefined;
 }
+
+/** @prose
+ * # A list of strings a config writes
+ *
+ * Some reads need a list whole, like the files a lint leaves out, where a missing entry would
+ * measure a file left out on purpose. `literal` drops what it can't read, so it can't say a list
+ * is whole. `writtenStrings` reads one only where every entry is a string the file itself writes.
+ *
+ * An entry may be a string, or a spread of a list. A list may be written in place, or be a `const`
+ * the file declares at its top, written the same way, with `as const` or not. A list whose name is
+ * also read as an object, as in `list.push(…)`, could change after it's written, so it isn't read.
+ * Anything else, like an import, a call or a spread of the config, reads as `undefined`. The
+ * caller then loads the config to know.
+ */
+type Consts = Map<string, Node>;
+
+// The `const`s the program declares at its top, exported or not, by name.
+function constsOf(program: Node): Consts {
+  const consts: Consts = new Map();
+  for (const statement of nodes(program["body"])) {
+    const declared = (statement["declaration"] as Node | undefined) ?? statement;
+    if (declared.type !== "VariableDeclaration" || declared["kind"] !== "const") continue;
+    for (const it of nodes(declared["declarations"])) {
+      const id = it["id"] as Node;
+      if (id.type === "Identifier" && it["init"])
+        consts.set(String(id["name"]), it["init"] as Node);
+    }
+  }
+  return consts;
+}
+
+// Whether `name` is read as an object anywhere, as in `name.push(…)` or `name[0] = …`.
+const changeable = (program: Node, name: string): boolean =>
+  within(program).some(
+    (node) => node.type === "MemberExpression" && (node["object"] as Node)["name"] === name,
+  );
+
+// The strings a list node holds, or `undefined` where the file alone can't say.
+function strings(
+  node: Node | undefined,
+  program: Node,
+  consts: Consts,
+  seen: string[],
+): string[] | undefined {
+  if (node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression")
+    return strings(node["expression"] as Node, program, consts, seen);
+  if (node?.type === "Identifier") {
+    const name = String(node["name"]);
+    const init = consts.get(name);
+    if (!init || seen.includes(name) || changeable(program, name)) return undefined;
+    return strings(init, program, consts, [...seen, name]);
+  }
+  if (node?.type !== "ArrayExpression") return undefined;
+  const out: string[] = [];
+  for (const element of node["elements"] as (Node | null)[]) {
+    const value = element?.type === "Literal" ? element["value"] : undefined;
+    const got =
+      element?.type === "SpreadElement"
+        ? strings(element["argument"] as Node, program, consts, seen)
+        : typeof value === "string"
+          ? [value]
+          : undefined;
+    if (!got) return undefined;
+    out.push(...got);
+  }
+  return out;
+}
+
+// Whether an object node is written whole, with no spread and no computed key.
+const whole = (object: Node | undefined): boolean =>
+  object?.type === "ObjectExpression" &&
+  nodes(object["properties"]).every((it) => it.type === "Property" && keyOf(it) !== undefined);
+
+/** The strings in the list at `path` of the object a config exports, `[]` where the config
+ *  writes none, and `undefined` where only loading the config can say. */
+export function writtenStrings(text: string, path: string[]): string[] | undefined {
+  const program = parsed(text);
+  let node = exported(text);
+  if (!program) return undefined;
+  for (const key of path) {
+    if (!whole(node)) return undefined;
+    const next = at(node, [key]);
+    if (!next) return [];
+    node = next;
+  }
+  return strings(node, program, constsOf(program), []);
+}
