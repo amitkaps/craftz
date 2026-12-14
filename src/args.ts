@@ -154,27 +154,25 @@ export function wordsProblem(
   return undefined;
 }
 
+/** What reading a command's arguments comes to: what it was given, its help, or why it stops. */
+export type Reading = { given: Parsed } | { help: string } | { refused: string };
+
 /**
- * Reads what a command was given, or stops. `--help` and `-h` print its section and exit 0.
- * An option it doesn't take, the word `help`, too many words and a folder that isn't there each
- * exit 1 with a line that names it.
+ * Reads what a command was given, and prints and exits nowhere, so a test reads every command in
+ * one process. `--help` and `-h` give its section. An option it doesn't take, the word `help`, too
+ * many words and a folder that isn't there each give one line that names it.
  */
-export function parsed(name: Command | Script, argv: string[]): Parsed {
+export function reading(name: Command | Script, argv: string[]): Reading {
   const spec: Spec = name in SCRIPTS ? SCRIPTS[name as Script] : SPECS[name as Command];
-  const refuse = (
-    message: string,
-    instead = `and \`${spec.run} --help\` says what it takes`,
-  ): never => {
+  const refuse = (message: string, instead = `and \`${spec.run} --help\` says what it takes`) => {
     const said = `${spec.run}: ${message}, ${instead}`;
-    console.error(finding({ tool: "craftz", level: "error", message: said }));
-    process.exit(1);
+    return { refused: finding({ tool: "craftz", level: "error", message: said }) };
   };
 
   // What follows a `--` is input, so it's never a request for help.
   const before = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv;
   if (before.some((arg) => arg === "--help" || arg === "-h")) {
-    show(spec.heading ? scriptHelp(spec.heading)! : helpOn(name)!);
-    process.exit(0);
+    return { help: (spec.heading ? scriptHelp(spec.heading) : helpOn(name)) ?? "" };
   }
 
   const options = spec.options ?? {};
@@ -194,20 +192,36 @@ export function parsed(name: Command | Script, argv: string[]): Parsed {
       ),
     });
   } catch (error) {
-    const why = error instanceof Error ? error.message.split(". ")[0]! : String(error);
+    const why = error instanceof Error ? (error.message.split(". ")[0] ?? "") : String(error);
     return refuse(why.replace(/\.$/, ""));
   }
 
   const { values, positionals: words } = read;
   const problem = wordsProblem(spec.takes, spec.run, words);
-  if (problem) refuse(problem.why, problem.instead);
+  if (problem) return refuse(problem.why, problem.instead);
   const dir = resolve(spec.takes === "dir" ? (words[0] ?? ".") : ".");
-  if (spec.takes === "dir" && !existsSync(dir)) refuse(`${dir} isn't a folder`);
+  if (spec.takes === "dir" && !existsSync(dir)) return refuse(`${dir} isn't a folder`);
 
   return {
-    words,
-    dir,
-    flag: (key) => values[key] === true,
-    text: (key) => (typeof values[key] === "string" ? values[key] : undefined),
+    given: {
+      words,
+      dir,
+      flag: (key) => values[key] === true,
+      text: (key) => (typeof values[key] === "string" ? values[key] : undefined),
+    },
   };
+}
+
+/** Reads what a command was given, or prints its help and exits 0, or its refusal and exits 1. */
+export function parsed(name: Command | Script, argv: string[]): Parsed {
+  const read = reading(name, argv);
+  if ("help" in read) {
+    show(read.help);
+    process.exit(0);
+  }
+  if ("refused" in read) {
+    console.error(read.refused);
+    process.exit(1);
+  }
+  return read.given;
 }

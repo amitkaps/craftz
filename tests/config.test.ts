@@ -6,7 +6,7 @@
  * reads as `undefined`, since nothing is run.
  */
 import { expect, test } from "vite-plus/test";
-import { exported, jsonc, valueAt } from "../src/config.ts";
+import { exported, jsonc, valueAt, writtenStrings } from "../src/config.ts";
 import { allOf, allRuns, uncached, withCached, withValues, withVerify } from "../src/edit.ts";
 
 const VITE = `import { defineConfig } from "vite-plus";
@@ -101,4 +101,33 @@ test("a value is set through a literal in its way, and never through what the co
   expect(valueAt(again, ["codeHealth", "params"])).toEqual({ target: 4, over: { 4: 0, 8: 1 } });
   expect(again.match(/4: /g)).toHaveLength(1);
   expect(withValues(record, { built: { over: { 4: 1 } } })).toBe(record);
+});
+
+test("a list of strings is read where the file writes it whole, and nowhere else", () => {
+  const read = (body: string, head = "") =>
+    writtenStrings(`${head}\nexport default defineConfig({ ${body} });`, [
+      "lint",
+      "ignorePatterns",
+    ]);
+  expect(read(`lint: { ignorePatterns: ["dist/**"] }`)).toEqual(["dist/**"]);
+  expect(read(`lint: { ignorePatterns: ignored }`, `const ignored = ["a/**"] as const;`)).toEqual([
+    "a/**",
+  ]);
+  expect(
+    read(`lint: { ignorePatterns: [...a, ...b, "c"] }`, `const a = ["a"];\nconst b = ["b"];`),
+  ).toEqual(["a", "b", "c"]);
+  expect(read(`fmt: {}`)).toEqual([]);
+  expect(read(`lint: { rules: {} }`)).toEqual([]);
+  // Only loading the config can say what these hold.
+  expect(read(`lint: { ignorePatterns: GENERATED }`, `import { GENERATED } from "./x.ts";`)).toBe(
+    undefined,
+  );
+  expect(
+    read(`lint: { ignorePatterns: ignored }`, `const ignored = ["a"];\nignored.push("b");`),
+  ).toBe(undefined);
+  expect(read(`...base, lint: { ignorePatterns: [] }`)).toBe(undefined);
+  expect(read(`lint: { ...base }`)).toBe(undefined);
+  expect(read(`["lint"]: { ignorePatterns: [] }`)).toBe(undefined);
+  expect(read(`lint: { ignorePatterns: ["a", 1] }`)).toBe(undefined);
+  expect(read(`lint: { ignorePatterns: [\`\${x}/**\`] }`)).toBe(undefined);
 });

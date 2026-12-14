@@ -12,7 +12,8 @@
  * oxlint Vite+ installs, without types, once for each [band](#bands).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { writtenStrings } from "./config.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { discard, temporary } from "./temp.ts";
@@ -110,14 +111,20 @@ function oxlint(dir: string): string | undefined {
 }
 
 /**
- * The files `dir`'s lint leaves out, as Vite+ reads its config, or why they can't be read. The
- * config is read by Vite+'s own `loadUserConfig`, in a process of its own since a check doesn't
- * wait. It reads as `vp lint` does, with the same mode for a config function. So a list written as
- * a variable or imported counts, and a repository measures only its own code. Measuring without
- * the list would reach a file left out on purpose, like a vendored app, so a config that can't be
+ * The files `dir`'s lint leaves out, as Vite+ reads its config, or why they can't be read. A list
+ * the file writes whole is read from it, as [config.ts](config.ts) says. Any other is read by
+ * Vite+'s own `loadUserConfig`, in a process of its own, as `vp lint` reads it. So an imported list
+ * counts too, and a repository measures only its own code. Loading takes about a third of a
+ * second, a third of a whole `craftz check`, which is why it comes second. Measuring without the
+ * list would reach a file left out on purpose, like a vendored app, so a config that can't be
  * loaded fails.
  */
 export function lintIgnored(dir: string): string[] | string {
+  const file = join(dir, "vite.config.ts");
+  const written = existsSync(file)
+    ? writtenStrings(readFileSync(file, "utf8"), ["lint", "ignorePatterns"])
+    : undefined;
+  if (written) return written;
   const load = `import { loadUserConfig } from "vite-plus/config";
 const loaded = await loadUserConfig({ fields: ["lint"] });
 console.log(JSON.stringify(loaded?.config?.lint?.ignorePatterns ?? []));`;
