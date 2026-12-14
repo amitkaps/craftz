@@ -166,7 +166,7 @@ When a tool keeps a repository from a rule, hold the rule in `craftz.config.ts`,
 export default {
   hold: {
     "tools-typescript":
-      "svelte-check accepts TypeScript 5 and 6 only. Move when its peer range takes 7.",
+      "SvelteKit and svelte-check take TypeScript 7 from 7.1 only. Move when 7.1 is out.",
   },
 };
 ```
