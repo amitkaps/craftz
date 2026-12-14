@@ -88,16 +88,16 @@ export type Pkg = {
   private?: boolean;
   files?: string[];
   publishConfig?: { access?: string };
-  packageManager?: string;
+  packageManager?: string | undefined;
   devEngines?: {
-    packageManager?: { name?: string; version?: string; onFail?: string };
-    runtime?: { version?: string; onFail?: string };
+    packageManager?: { name?: string; version?: string; onFail?: string } | undefined;
+    runtime?: { version?: string; onFail?: string } | undefined;
   };
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   scripts?: Record<string, string>;
-  engines?: { node?: string };
+  engines?: { node?: string | undefined };
   // The rules this repository holds, each with its reason, as the rules' Holds say.
   // Where `craftz.config.ts` once was, which `tools-craftz-config`'s fix moves there.
   craftz?: { hold?: Record<string, string>; codeHealth?: unknown };

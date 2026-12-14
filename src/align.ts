@@ -384,7 +384,7 @@ async function phase(
       threw = true;
       writeFileSync(join(work, `${state.repo}.log`), state.log.join("\n"));
       state.status = "failed";
-      state.failed = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      state.failed = (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
       if (step) state.cells[step] = "✗";
     }
     process.stderr.write(threw || (step && state.cells[step] === "✗") ? "✗" : ".");

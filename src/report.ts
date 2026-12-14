@@ -23,7 +23,7 @@ export const STEPS = ["clone", "upgrade", "install", "verify"] as const;
 export type Step = (typeof STEPS)[number];
 
 /** A version that moved, or a dependency a fix added or removed. */
-export type Move = { name: string; from?: string; to?: string };
+export type Move = { name: string; from?: string | undefined; to?: string | undefined };
 
 /** One repository's run, as the steps fill it in. A step's cell is its time, `✗` where it
  *  failed, or `in line` for the verify a repository already in line skips. */

@@ -46,7 +46,13 @@ const lines = (f: Finding, all = true): string[] => {
   const [first, ...rest] = f.drift;
   const said = f.held && !all && rest.length ? [`${first}, and ${rest.length} more`] : f.drift;
   return said.map((message) =>
-    finding({ tool: "craftz", level: "warning", code: f.rule, message, held: f.held }),
+    finding({
+      tool: "craftz",
+      level: "warning",
+      message,
+      ...(f.rule === undefined ? {} : { code: f.rule }),
+      ...(f.held === undefined ? {} : { held: f.held }),
+    }),
   );
 };
 

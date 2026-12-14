@@ -271,7 +271,7 @@ type Builds = {
 let workers: { id: string; name: string; subdomain?: { url?: string } }[] | undefined;
 
 /** A Worker's id on Cloudflare, by name, and its `workers.dev` address. */
-export function workerTag(name: string): { id: string; dev?: string } | undefined {
+export function workerTag(name: string): { id: string; dev: string | undefined } | undefined {
   workers ??= cf("workers", "list") as typeof workers;
   const found = workers?.find((w) => w.name === name);
   return found && { id: found.id, dev: found.subdomain?.url };
