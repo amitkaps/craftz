@@ -188,15 +188,21 @@ const versionOf = (bin: string): string =>
     ).version,
   );
 
-// A place's size, read from its diagnostic with its measure's grammar, or a throw where it can't be.
-function sizeOf(measure: Measure, diagnostic: Record<string, unknown>, bin: string): number {
+// A place's size, read from its diagnostic with its measure's grammar, or a throw naming the place
+// where it can't be.
+function sizeOf(
+  measure: Measure,
+  diagnostic: Record<string, unknown>,
+  where: string,
+  bin: string,
+): number {
   const message = slotsOf(measure.says.message, String(diagnostic["message"]));
   const help = measure.says.help ? slotsOf(measure.says.help, String(diagnostic["help"])) : {};
   const value = message?.["value"];
   const max = (measure.says.help ? help : message)?.["max"];
   if (typeof value !== "number" || max !== measure.target)
     throw new Error(
-      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message craftz's grammar doesn't read: ${JSON.stringify(diagnostic["message"])}`,
+      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message at ${where} that craftz's grammar doesn't read: ${JSON.stringify(diagnostic["message"])}`,
     );
   return value;
 }
@@ -226,7 +232,7 @@ function linted({ bin, dir, ignore }: Linter): Found[] {
       const measure = MEASURES.find((it) => it.rule === rule);
       if (!measure) throw new Error(`oxlint ran a rule craftz didn't ask for: ${rule}`);
       if (!measure.tests && isTest(found)) return [];
-      const value = sizeOf(measure, diagnostic as Record<string, unknown>, bin);
+      const value = sizeOf(measure, diagnostic as Record<string, unknown>, where, bin);
       return [{ measure, file: found, where, value }];
     });
   } finally {
