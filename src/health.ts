@@ -9,11 +9,12 @@
  * Package size and speed are measures of their own. A lint rule at the target would fail every
  * place past it today, and each would need a disable comment, which hides it. A count lets the
  * places stay while it stops new ones, and `craftz fix` lowers the record as they go. It runs the
- * oxlint Vite+ installs, without types, once for each [band](#bands).
+ * oxlint Vite+ installs, without types, once, and reads each place's size from its message.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { writtenStrings } from "./config.ts";
+import { slotsOf } from "./messages.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { discard, temporary } from "./temp.ts";
@@ -27,6 +28,9 @@ type Measure = {
   words: (band: number) => string;
   // Whether a test file counts. A long test file costs less than a long source file.
   tests: boolean;
+  // The grammar of oxlint's message for a place, as [messages.ts](messages.ts) reads it, with the
+  // place's size as `value` and the rule's limit as `max`. One rule says its limit in `help`.
+  says: { message: string; help?: string };
 };
 
 // Lines count code only, so a comment that explains the code doesn't count against it.
@@ -40,6 +44,7 @@ export const MEASURES: Measure[] = [
     target: 20,
     words: (band) => `functions with a complexity over ${band}`,
     tests: true,
+    says: { message: "{name} has a complexity of {value}. Maximum allowed is {max}." },
   },
   {
     name: "functionLoc",
@@ -47,6 +52,7 @@ export const MEASURES: Measure[] = [
     target: 50,
     words: (band) => `functions over ${band} lines`,
     tests: true,
+    says: { message: "{name} has too many lines ({value}). Maximum allowed is {max}." },
   },
   {
     name: "depth",
@@ -54,6 +60,7 @@ export const MEASURES: Measure[] = [
     target: 4,
     words: (band) => `blocks nested over ${band} deep`,
     tests: true,
+    says: { message: "Blocks are nested too deeply ({value}). Maximum allowed is {max}." },
   },
   {
     name: "params",
@@ -61,6 +68,7 @@ export const MEASURES: Measure[] = [
     target: 4,
     words: (band) => `functions with over ${band} parameters`,
     tests: true,
+    says: { message: "{name} has too many parameters ({value}). Maximum allowed is {max}." },
   },
   {
     name: "fileLoc",
@@ -68,6 +76,7 @@ export const MEASURES: Measure[] = [
     target: 300,
     words: (band) => `source files over ${band} lines`,
     tests: false,
+    says: { message: "File has too many lines ({value}).", help: "Maximum allowed is {max}." },
   },
 ];
 
@@ -84,9 +93,11 @@ const options = (measure: Measure, max: number) =>
  * double unseen. One ceiling at today's worst would guard only the worst place, and the rest could
  * grow up to it.
  *
- * Each band is oxlint asked again with its rule at the band, so no size is read out of its words.
- * A band reads only the files with a place over the band below, and the bands stop at the first
- * with none. So a repository runs oxlint once per band it reaches.
+ * Oxlint runs once, with each rule at its target, and each place's size is read from its message
+ * with the measure's grammar. The message's limit must be the target, so the number read is the
+ * one the grammar names. A message the grammar doesn't read fails the check, with oxlint's
+ * version, since a place it skipped would go uncounted. The bands are then the sizes, doubled
+ * from the target until one has none.
  */
 export type Bands = Record<number, string[]>;
 
@@ -161,21 +172,42 @@ function place(diagnostic: unknown): [string, string, string] {
   return [rule, diagnostic["filename"], `${diagnostic["filename"]}${line}`];
 }
 
-// The oxlint a folder runs, the folder, and the files its lint leaves out, which every band shares.
+// The oxlint a folder runs, the folder, and the files its lint leaves out.
 type Linter = { bin: string; dir: string; ignore: string[] };
 
-// Each place oxlint finds in `files` with each measure's rule at its band, as the measure, the file
-// and the place.
-function linted(
-  { bin, dir, ignore }: Linter,
-  at: Map<Measure, number>,
-  files: string[],
-): [Measure, string, string][] {
+// One place past its measure's target, with its size.
+type Found = { measure: Measure; file: string; where: string; value: number };
+
+// The version of the oxlint at `bin`, which a message it wrote that can't be read names.
+const versionOf = (bin: string): string =>
+  String(
+    (
+      JSON.parse(readFileSync(join(dirname(bin), "..", "package.json"), "utf8")) as {
+        version?: unknown;
+      }
+    ).version,
+  );
+
+// A place's size, read from its diagnostic with its measure's grammar, or a throw where it can't be.
+function sizeOf(measure: Measure, diagnostic: Record<string, unknown>, bin: string): number {
+  const message = slotsOf(measure.says.message, String(diagnostic["message"]));
+  const help = measure.says.help ? slotsOf(measure.says.help, String(diagnostic["help"])) : {};
+  const value = message?.["value"];
+  const max = (measure.says.help ? help : message)?.["max"];
+  if (typeof value !== "number" || max !== measure.target)
+    throw new Error(
+      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message craftz's grammar doesn't read: ${JSON.stringify(diagnostic["message"])}`,
+    );
+  return value;
+}
+
+// Each place oxlint finds past a measure's target, with its size.
+function linted({ bin, dir, ignore }: Linter): Found[] {
   const config = {
     plugins: [],
     // Oxlint runs its correctness rules unless told not to, and only the measures are read.
     categories: { correctness: "off" },
-    rules: Object.fromEntries([...at].map(([it, max]) => [it.rule, ["error", options(it, max)]])),
+    rules: Object.fromEntries(MEASURES.map((it) => [it.rule, ["error", options(it, it.target)]])),
   };
   const folder = temporary("craftz-health-");
   try {
@@ -184,20 +216,18 @@ function linted(
     // Installed packages aren't the repository's code, even where no `.gitignore` says so.
     const ignored = ["**/node_modules/**", ...ignore].flatMap((it) => ["--ignore-pattern", it]);
     const args = ["-c", file, "--format", "json", "--no-error-on-unmatched-pattern", ...ignored];
-    const run = spawnSync(bin, [...args, ...files], {
-      cwd: dir,
-      encoding: "utf8",
-      maxBuffer: 1 << 28,
-    });
+    const run = spawnSync(bin, [...args, "."], { cwd: dir, encoding: "utf8", maxBuffer: 1 << 28 });
     if (run.error) throw run.error;
     const out: unknown = JSON.parse(run.stdout);
     const diagnostics = isRecord(out) ? out["diagnostics"] : undefined;
     if (!Array.isArray(diagnostics)) throw new Error("oxlint wrote no diagnostics");
-    return diagnostics.flatMap((diagnostic) => {
+    return diagnostics.flatMap((diagnostic: unknown) => {
       const [rule, found, where] = place(diagnostic);
-      const measure = [...at.keys()].find((it) => it.rule === rule);
+      const measure = MEASURES.find((it) => it.rule === rule);
       if (!measure) throw new Error(`oxlint ran a rule craftz didn't ask for: ${rule}`);
-      return measure.tests || !isTest(found) ? [[measure, found, where] as const] : [];
+      if (!measure.tests && isTest(found)) return [];
+      const value = sizeOf(measure, diagnostic as Record<string, unknown>, bin);
+      return [{ measure, file: found, where, value }];
     });
   } finally {
     discard(folder);
@@ -214,23 +244,19 @@ export function placesIn(dir: string): Places | string | undefined {
   if (!bin) return undefined;
   const ignore = lintIgnored(dir);
   if (typeof ignore === "string") return ignore;
-  const places: Places = Object.fromEntries(MEASURES.map((it) => [it.name, {}]));
-  let at = new Map(MEASURES.map((it) => [it, it.target]));
-  let files = ["."];
-  while (at.size) {
-    const found = linted({ bin, dir, ignore }, at, files);
-    const next = new Map<Measure, number>();
-    const over = new Set<string>();
-    for (const [measure, band] of at) {
-      const here = found.filter(([it]) => it === measure);
-      (places[measure.name] ??= {})[band] = here.map(([, , where]) => where).sort();
-      if (here.length) next.set(measure, band * 2);
-      for (const [, file] of here) over.add(file);
-    }
-    at = next;
-    files = [...over].sort();
-  }
-  return places;
+  const found = linted({ bin, dir, ignore });
+  return Object.fromEntries(
+    MEASURES.map((measure) => {
+      const sizes = found.filter((it) => it.measure === measure);
+      const bands: Bands = {};
+      for (let band = measure.target; ; band *= 2) {
+        const over = sizes.filter((it) => it.value > band).map((it) => it.where);
+        bands[band] = over.sort();
+        if (!over.length) break;
+      }
+      return [measure.name, bands];
+    }),
+  );
 }
 
 /** @prose

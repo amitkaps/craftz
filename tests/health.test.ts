@@ -43,6 +43,55 @@ function repository(files: Record<string, string>): string {
 const long = (lines: number) =>
   Array.from({ length: lines }, (_, i) => `export const v${i} = ${i};`).join("\n");
 
+// Each way to write a function, with `params` and `body` in it, as oxlint names each differently.
+const forms = (params: string, body: string): string =>
+  [
+    `export function f(${params}) {\n${body}\n}`,
+    `export async function g(${params}) {\n${body}\n}`,
+    `export const h = (${params}) => {\n${body}\n};`,
+    `export const i = function named(${params}) {\n${body}\n};`,
+    `export const o = {\n  m(${params}) {\n${body}\n  },\n};`,
+    `export class C {\n  m(${params}) {\n${body}\n  }\n  static s(${params}) {\n${body}\n  }\n}`,
+    `export default function (${params}) {\n${body}\n}`,
+  ].join("\n");
+const FORMS = 8;
+
+const lines = (count: number, line: (i: number) => string) =>
+  Array.from({ length: count }, (_, i) => line(i)).join("\n");
+
+// Oxlint says a place's size only in its message, so each measure's grammar is held to every
+// message the installed oxlint writes for it. A patch that rewords one fails here first.
+test("each measure's grammar reads oxlint's message for every way to write a function", () => {
+  const nine =
+    "a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, k: number";
+  const dir = repository({
+    // 9 parameters, so each place is past 8 and not past 16.
+    "src/params.ts": forms(nine, "  return a;"),
+    "src/complexity.ts": forms(
+      "a: number",
+      `  let x = 0;\n${lines(41, (i) => `  if (a > ${i}) x += 1;`)}\n  return x;`,
+    ),
+    "src/functionLoc.ts": forms(
+      "a: number",
+      `  let x = a;\n${lines(101, () => "  x += 1;")}\n  return x;`,
+    ),
+    "src/depth.ts": forms(
+      "a: number",
+      `${"  if (a) {\n".repeat(5)}  return a;\n${"  }\n".repeat(5)}  return 0;`,
+    ),
+    "src/fileLoc.ts": long(1201),
+  });
+  const places = placesIn(dir);
+  if (typeof places !== "object") throw new Error(`no places: ${places}`);
+  const at = (name: string, band: number) =>
+    (places[name]?.[band] ?? []).filter((it) => it.startsWith(`src/${name}.ts:`)).length;
+  expect([at("params", 4), at("params", 8), at("params", 16)]).toEqual([FORMS, FORMS, 0]);
+  expect([at("complexity", 40), at("complexity", 80)]).toEqual([FORMS, 0]);
+  expect([at("functionLoc", 100), at("functionLoc", 200)]).toEqual([FORMS, 0]);
+  expect([at("depth", 4), at("depth", 8)]).toEqual([FORMS, 0]);
+  expect([at("fileLoc", 1200), at("fileLoc", 2400)]).toEqual([1, 0]);
+});
+
 test("oxlint finds the places over each band, and a test file may be long", () => {
   const dir = repository({
     "src/wide.ts": params("wide", 5) + params("fits", 4) + params("wider", 9),
@@ -141,38 +190,31 @@ test("each band's count only goes down, and a count over it names each place", (
   expect(recorded([])).toBe("codeHealth isn't an object of measures");
 });
 
-// The test runs oxlint about a dozen times, once per band for three checks and two fixes, each a
-// process that takes every core. That's a few seconds alone, and verify runs it beside every other
-// test and `vp check`, which took it past Vitest's 5 seconds. So its limit is set for what it does.
-test(
-  "tools-code-health checks a folder, and its fix records the counts",
-  { timeout: 15_000 },
-  async () => {
-    const pkg = { name: "x", devDependencies: { "vite-plus": "1" } };
-    const dir = repository({
-      "package.json": JSON.stringify(pkg),
-      "vite.config.ts": 'export default { lint: { ignorePatterns: ["fixtures/**"] } };\n',
-      "src/wide.ts": params("wide", 5),
-      "fixtures/wide.ts": params("ignored", 6),
-    });
-    const size = async () =>
-      (await checkFolder(dir)).findings.find((it) => it.rule === "tools-code-health")?.drift;
-    expect(await size()).toHaveLength(MEASURES.length);
-    const fix = RULES.find((r) => r.id === "tools-code-health")?.fix;
-    if (fix?.in === "files") fix.apply(dir, here);
-    const read = () => departuresAt(dir) as Departures;
-    expect(read().codeHealth).toMatchObject({
-      params: { target: 4, over: { 4: 1 } },
-      complexity: { target: 20, over: { 20: 0 } },
-    });
-    expect(await size()).toEqual([]);
-    // The wide function growing past 8 parameters fails the check, though nothing new is over 4,
-    // and the fix leaves the record where it was.
-    writeFileSync(join(dir, "src/wide.ts"), params("wide", 9));
-    expect(await size()).toEqual([
-      "has 1 functions with over 8 parameters, over the 0 recorded: src/wide.ts:1",
-    ]);
-    if (fix?.in === "files") fix.apply(dir, here);
-    expect(read().codeHealth).toMatchObject({ params: { target: 4, over: { 4: 1 } } });
-  },
-);
+test("tools-code-health checks a folder, and its fix records the counts", async () => {
+  const pkg = { name: "x", devDependencies: { "vite-plus": "1" } };
+  const dir = repository({
+    "package.json": JSON.stringify(pkg),
+    "vite.config.ts": 'export default { lint: { ignorePatterns: ["fixtures/**"] } };\n',
+    "src/wide.ts": params("wide", 5),
+    "fixtures/wide.ts": params("ignored", 6),
+  });
+  const size = async () =>
+    (await checkFolder(dir)).findings.find((it) => it.rule === "tools-code-health")?.drift;
+  expect(await size()).toHaveLength(MEASURES.length);
+  const fix = RULES.find((r) => r.id === "tools-code-health")?.fix;
+  if (fix?.in === "files") fix.apply(dir, here);
+  const read = () => departuresAt(dir) as Departures;
+  expect(read().codeHealth).toMatchObject({
+    params: { target: 4, over: { 4: 1 } },
+    complexity: { target: 20, over: { 20: 0 } },
+  });
+  expect(await size()).toEqual([]);
+  // The wide function growing past 8 parameters fails the check, though nothing new is over 4,
+  // and the fix leaves the record where it was.
+  writeFileSync(join(dir, "src/wide.ts"), params("wide", 9));
+  expect(await size()).toEqual([
+    "has 1 functions with over 8 parameters, over the 0 recorded: src/wide.ts:1",
+  ]);
+  if (fix?.in === "files") fix.apply(dir, here);
+  expect(read().codeHealth).toMatchObject({ params: { target: 4, over: { 4: 1 } } });
+});
