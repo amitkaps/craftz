@@ -21,10 +21,10 @@ import {
   VERSIONS,
   standard,
 } from "../reference.ts";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { at, exported, jsonc, literal, valueAt } from "../config.ts";
 import { type Worker, workerIn } from "../worker.ts";
-import { unlike, withValues } from "../edit.ts";
+import { RUN_EXTERNAL, runsMappers, unlike, withMappers, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
 import { lowered, recorded, healthDrift, placesIn } from "../health.ts";
@@ -41,18 +41,16 @@ import {
   WORKSPACE,
   heldIn,
   pin,
-  owned,
-  same,
-  SVELTE_TSCONFIG,
 } from "./shared.ts";
 
 /** @prose
  * # The toolchain
  *
  * A repository's `tsconfig.json` writes out the compiler options of
- * [the reference's](../../reference/tsconfig.json), and its own `include`. It extends nothing but
- * SvelteKit's `$app/tsconfig`, whose paths and `rootDirs` SvelteKit writes, and a SvelteKit one
- * adds the `$app/types` SvelteKit generates to `types`.
+ * [the reference's](../../reference/tsconfig.json), and its own `include`. A SvelteKit one adds
+ * [what SvelteKit needs](../../reference/svelte/tsconfig.json). It extends `$app/tsconfig`, whose
+ * paths and `rootDirs` SvelteKit writes, adds the `$app/types` SvelteKit generates, and registers
+ * the content mapper that reads a `.svelte` file.
  *
  * So the editor and `vp check` read the options from the file, and the types work without craftz
  * installed. It's parsed as [config.ts](../config.ts) parses a config, which takes the comments
@@ -69,12 +67,19 @@ export const OPTIONS = (JSON.parse(read(join(here, "tsconfig.json"))) as { compi
 
 export type Tsconfig = { compilerOptions?: Json; include?: unknown } & Json;
 
-// What a SvelteKit repository's tsconfig extends, and the types SvelteKit generates.
-const KIT = { extends: "$app/tsconfig", types: "$app/types" };
+// What a SvelteKit repository's tsconfig adds: what it extends, the types SvelteKit generates, and
+// the content mapper that reads a `.svelte` file.
+const KIT = JSON.parse(read(join(here, "svelte", "tsconfig.json"))) as {
+  extends: string;
+  compilerOptions: { types: string[] };
+  contentMappers: Json[];
+};
 
 /** The options a repository's tsconfig writes, with SvelteKit's types in a SvelteKit one. */
 const optionsFor = (kit: boolean): Json =>
-  kit ? { ...OPTIONS, types: [...(OPTIONS["types"] as string[]), KIT.types] } : OPTIONS;
+  kit
+    ? { ...OPTIONS, types: [...(OPTIONS["types"] as string[]), ...KIT.compilerOptions.types] }
+    : OPTIONS;
 
 export function tsconfigIn(text: string): Tsconfig | undefined {
   const parsed = jsonc(text);
@@ -185,12 +190,14 @@ export const TOOLCHAIN_RULES: Rule[] = [
       const parsed = tsconfigIn(tsconfig);
       if (!parsed) return drifted(["tsconfig.json can't be parsed"]);
       const kit = onSvelteKit(pkg);
-      const allowed = ["compilerOptions", "include", ...(kit ? ["extends"] : [])];
+      const allowed = ["compilerOptions", "include", ...(kit ? ["extends", "contentMappers"] : [])];
       const drift = Object.keys(parsed)
         .filter((key) => !allowed.includes(key))
         .map((key) => `tsconfig.json sets ${key}`);
       if (kit && parsed["extends"] !== KIT.extends)
         drift.push(`tsconfig.json doesn't extend ${KIT.extends}`);
+      if (kit && JSON.stringify(parsed["contentMappers"]) !== JSON.stringify(KIT.contentMappers))
+        drift.push("tsconfig.json doesn't register craftz's content mapper for .svelte files");
       const options = optionsFor(kit);
       const own = parsed.compilerOptions ?? {};
       for (const [key, want] of Object.entries(options)) {
@@ -218,6 +225,7 @@ export const TOOLCHAIN_RULES: Rule[] = [
         writeJson(path, {
           ...(kit ? { extends: KIT.extends } : {}),
           compilerOptions: optionsFor(kit),
+          ...(kit ? { contentMappers: KIT.contentMappers } : {}),
           ...(parsed.include ? { include: parsed.include } : {}),
         });
       },
@@ -407,27 +415,36 @@ const pnpm = standard.packageManager?.replace(/^pnpm@/, "");
  * `typescript` package or one of TypeScript's own native builds. `svelte-check --tsgo` loads tsrs
  * too, at the version Vite+ pins, which the reference names and a test holds to Vite+'s.
  *
- * tsrs reads a `.svelte` file through SvelteKit's content mapper, which a tsconfig registers. `vp
- * check` refuses a tsconfig that registers one, so the mapper is in `tsconfig.svelte.json`, which
- * extends `tsconfig.json` and is the one `svelte-check` reads. A SvelteKit repository has both
- * tools at the reference's version, and craftz's file.
+ * tsrs reads a `.svelte` file through SvelteKit's content mapper, which `tsconfig.json` registers.
+ * So `svelte-check` reads each component, and `vp check` reads a `.ts` file's use of one against
+ * its real props. A SvelteKit repository has both tools at the reference's version, and its Vite
+ * config lets the lint run the mapper, as [edit.ts](../edit.ts) says.
+ *
+ * A `.ts` file that imports a `.svelte` one used to find Svelte's own `declare module '*.svelte'`,
+ * which takes any props. `svelte-check --tsgo` blanks that declaration in `node_modules` when it
+ * first runs. So without the mapper, `vp check` passed on a fresh install and failed on each run after.
+ *
+ * craftz 0.40 put the mapper in `tsconfig.svelte.json`, for `svelte-check` alone. The fix deletes
+ * that file, since `tsconfig.json` registers the mapper now.
  */
 const COMPILERS = ["typescript", "@typescript/native", "@typescript/native-preview"];
 const SVELTE_TOOLS = ["tsrs", "@sveltejs/ts-content-mapper"];
+const SVELTE_TSCONFIG = "tsconfig.svelte.json";
 
 const svelteCheck: Rule = {
   id: "tools-svelte-check",
   holdable: true,
   check: ({ pkg, deps, files }) => {
     if (!onSvelteKit(pkg)) return undefined;
-    const have = files[SVELTE_TSCONFIG];
-    const want = owned(SVELTE_TSCONFIG, { svelte: true }, here);
     return drifted([
-      ...(!have
-        ? [`no ${SVELTE_TSCONFIG}`]
-        : same(SVELTE_TSCONFIG, have, want)
-          ? []
-          : [`${SVELTE_TSCONFIG} differs from craftz's`]),
+      ...(files[SVELTE_TSCONFIG]
+        ? [`${SVELTE_TSCONFIG} is left, and tsconfig.json registers the mapper now`]
+        : []),
+      ...(runsMappers(files["vite.config.ts"] ?? "")
+        ? []
+        : [
+            `vite.config.ts doesn't set process.env.${RUN_EXTERNAL}, so vp check can't run the mapper`,
+          ]),
       ...SVELTE_TOOLS.flatMap((name) =>
         deps[name] === VERSIONS[name] ? [] : [`${name} is ${deps[name]}, not ${VERSIONS[name]}`],
       ),
@@ -438,9 +455,10 @@ const svelteCheck: Rule = {
     apply: (dir, std) => {
       const pkg = readPkg(dir);
       if (!onSvelteKit(pkg)) return;
-      const want = owned(SVELTE_TSCONFIG, { svelte: true }, std);
-      const path = join(dir, SVELTE_TSCONFIG);
-      if (!same(SVELTE_TSCONFIG, read(path), want)) writeFileSync(path, want);
+      rmSync(join(dir, SVELTE_TSCONFIG), { force: true });
+      editFile(join(dir, "vite.config.ts"), (vite) =>
+        runsMappers(vite) ? vite : withMappers(vite),
+      );
       const versions = versionsIn(std);
       const dev: Record<string, string> = { ...pkg.devDependencies };
       for (const name of SVELTE_TOOLS) {

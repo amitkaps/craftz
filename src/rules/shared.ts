@@ -77,13 +77,9 @@ export function axesIn(dir: string): Axes {
   return { svelte: !!deps["svelte"] };
 }
 
-/** The tsconfig `svelte-check` reads, which only a SvelteKit repository has. */
-export const SVELTE_TSCONFIG = "tsconfig.svelte.json";
-
 // A file craftz owns, as the reference in `std` writes it for a repository with these axes.
 export function owned(file: string, axes: Axes, std: string): string {
   if (RELEASE_FILES.includes(file)) return read(join(std, "package", file));
-  if (file === SVELTE_TSCONFIG) return read(join(std, "svelte", file));
   const text = read(join(std, file));
   if (!EDITOR.includes(file) || !axes.svelte) return text;
   const ours = JSON.parse(text) as Json;
