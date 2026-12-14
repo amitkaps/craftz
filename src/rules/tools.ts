@@ -21,7 +21,7 @@ import {
   VERSIONS,
   standard,
 } from "../reference.ts";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { at, exported, jsonc, literal, valueAt } from "../config.ts";
 import { type Worker, workerIn } from "../worker.ts";
 import { RUN_EXTERNAL, runsMappers, unlike, withMappers, withValues } from "../edit.ts";
