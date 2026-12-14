@@ -5,7 +5,10 @@
  * in a comment, or under another key, isn't the one asked for, and a value the config works out
  * reads as `undefined`, since nothing is run.
  */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { tmp } from "./temp.ts";
 import { exported, jsonc, valueAt, writtenStrings } from "../src/config.ts";
 import { allOf, allRuns, uncached, withCached, withValues, withVerify } from "../src/edit.ts";
 
@@ -130,4 +133,38 @@ test("a list of strings is read where the file writes it whole, and nowhere else
   expect(read(`["lint"]: { ignorePatterns: [] }`)).toBe(undefined);
   expect(read(`lint: { ignorePatterns: ["a", 1] }`)).toBe(undefined);
   expect(read(`lint: { ignorePatterns: [\`\${x}/**\`] }`)).toBe(undefined);
+});
+
+test("a list imported by name from a file beside the config is read in that file", () => {
+  const dir = tmp("craftz-written-");
+  const config = join(dir, "vite.config.ts");
+  const read = (lists: string, body: string) => {
+    writeFileSync(join(dir, "lists.ts"), lists);
+    return writtenStrings(
+      `import { GENERATED as left } from "./lists.ts";\nexport default { lint: { ignorePatterns: ${body} } };`,
+      ["lint", "ignorePatterns"],
+      config,
+    );
+  };
+  expect(read(`export const GENERATED = ["build/**"];`, '[...left, "a"]')).toEqual([
+    "build/**",
+    "a",
+  ]);
+  // The exported list may itself be made of that file's own lists.
+  expect(read(`const base = ["x"];\nexport const GENERATED = [...base, "y"];`, "left")).toEqual([
+    "x",
+    "y",
+  ]);
+  // Only loading can say what these hold.
+  expect(read(`export let GENERATED = ["a"];`, "left")).toBe(undefined);
+  expect(read(`export const GENERATED = ["a"];\nGENERATED.push("b");`, "left")).toBe(undefined);
+  expect(read(`export const GENERATED = make();`, "left")).toBe(undefined);
+  expect(read(`export const OTHER = ["a"];`, "left")).toBe(undefined);
+  // Without the file it was read from, an import can't be followed.
+  expect(
+    writtenStrings(
+      `import { left } from "./lists.ts";\nexport default { lint: { ignorePatterns: left } };`,
+      ["lint", "ignorePatterns"],
+    ),
+  ).toBe(undefined);
 });

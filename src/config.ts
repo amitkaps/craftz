@@ -9,12 +9,15 @@
  * runs its plugins, where parsing takes a millisecond. So only what's written as a literal is
  * read, and a value the config works out, like a call or a variable, reads as `undefined`.
  *
- * `vite-plus` is required when a config is first parsed, not imported, since loading it takes a
- * quarter of a second, and `pr`, `gone` and `status` read no config. Its own entry is the only
- * one that exports the parser. `oxc-parser` would load faster, but it's another 5 MB in every
- * install, for a parser every repository already has.
+ * The parser is required when a config is first parsed, not imported, since `pr`, `gone` and
+ * `status` read no config. It comes from `vite/rolldown/utils`, the Vite that `vite-plus` depends
+ * on, which loads in 30 ms. `vite-plus`'s own entry exports it too, but loads all of Vite+ in 190
+ * ms, which was a sixth of every `craftz check`. `oxc-parser` is another 5 MB in every install,
+ * for a parser every repository already has.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 
 /** A node of the tree oxc parses, with its place in the text. */
 export interface Node {
@@ -29,7 +32,11 @@ let parseSync: Parse | undefined;
 
 /** The program in `text`, or `undefined` where it doesn't parse. */
 export function parsed(text: string): Node | undefined {
-  parseSync ??= (createRequire(import.meta.url)("vite-plus") as { parseSync: Parse }).parseSync;
+  parseSync ??= (
+    createRequire(createRequire(import.meta.url).resolve("vite-plus"))("vite/rolldown/utils") as {
+      parseSync: Parse;
+    }
+  ).parseSync;
   const { program, errors } = parseSync("config.ts", text);
   return errors.length ? undefined : program;
 }
@@ -132,10 +139,58 @@ export function jsonc(text: string): unknown {
  * An entry may be a string, or a spread of a list. A list may be written in place, or be a `const`
  * the file declares at its top, written the same way, with `as const` or not. A list whose name is
  * also read as an object, as in `list.push(…)`, could change after it's written, so it isn't read.
- * Anything else, like an import, a call or a spread of the config, reads as `undefined`. The
- * caller then loads the config to know.
+ * A list may also be imported by name from a `.ts` file beside the config, as a long config moves
+ * a list out to stay under its line limit. That file is read the same way, and the list must be a
+ * `const` it exports. Anything else, like a package's import, a call or a spread of the config,
+ * reads as `undefined`. The caller then loads the config to know.
  */
 type Consts = Map<string, Node>;
+
+// A program, the file it was read from, and its top-level consts, which an import is read through.
+type Module = { program: Node; file: string | undefined; consts: Consts };
+
+const moduleOf = (program: Node, file: string | undefined): Module => ({
+  program,
+  file,
+  consts: constsOf(program),
+});
+
+// The list `name` names where the module imports it by name from a relative `.ts` file, read in
+// that file, or `undefined` where it isn't imported so, or the file can't be read.
+function imported(module: Module, name: string, seen: string[]): string[] | undefined {
+  if (!module.file) return undefined;
+  for (const statement of nodes(module.program["body"])) {
+    if (statement.type !== "ImportDeclaration" || statement["importKind"] === "type") continue;
+    const source = String((statement["source"] as Node)["value"]);
+    if (!source.startsWith(".") || !source.endsWith(".ts")) continue;
+    const specifier = nodes(statement["specifiers"]).find(
+      (it) => it.type === "ImportSpecifier" && (it["local"] as Node)["name"] === name,
+    );
+    if (!specifier) continue;
+    const from = join(dirname(module.file), source);
+    const program = existsSync(from) ? parsed(readFileSync(from, "utf8")) : undefined;
+    const exported = String((specifier["imported"] as Node)["name"]);
+    if (!program || !exportsConst(program, exported)) return undefined;
+    return strings(
+      { type: "Identifier", start: 0, end: 0, name: exported },
+      moduleOf(program, from),
+      [...seen, `${from}#${exported}`],
+    );
+  }
+  return undefined;
+}
+
+// Whether the program exports `name` as a `const` it declares.
+const exportsConst = (program: Node, name: string): boolean =>
+  nodes(program["body"]).some((statement) => {
+    const declared = statement["declaration"] as Node | undefined;
+    return (
+      statement.type === "ExportNamedDeclaration" &&
+      declared?.type === "VariableDeclaration" &&
+      declared["kind"] === "const" &&
+      nodes(declared["declarations"]).some((it) => (it["id"] as Node)["name"] === name)
+    );
+  });
 
 // The `const`s the program declares at its top, exported or not, by name.
 function constsOf(program: Node): Consts {
@@ -159,19 +214,15 @@ const changeable = (program: Node, name: string): boolean =>
   );
 
 // The strings a list node holds, or `undefined` where the file alone can't say.
-function strings(
-  node: Node | undefined,
-  program: Node,
-  consts: Consts,
-  seen: string[],
-): string[] | undefined {
+function strings(node: Node | undefined, module: Module, seen: string[]): string[] | undefined {
   if (node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression")
-    return strings(node["expression"] as Node, program, consts, seen);
+    return strings(node["expression"] as Node, module, seen);
   if (node?.type === "Identifier") {
     const name = String(node["name"]);
-    const init = consts.get(name);
-    if (!init || seen.includes(name) || changeable(program, name)) return undefined;
-    return strings(init, program, consts, [...seen, name]);
+    const init = module.consts.get(name);
+    if (seen.includes(name) || changeable(module.program, name)) return undefined;
+    if (!init) return imported(module, name, seen);
+    return strings(init, module, [...seen, name]);
   }
   if (node?.type !== "ArrayExpression") return undefined;
   const out: string[] = [];
@@ -179,7 +230,7 @@ function strings(
     const value = element?.type === "Literal" ? element["value"] : undefined;
     const got =
       element?.type === "SpreadElement"
-        ? strings(element["argument"] as Node, program, consts, seen)
+        ? strings(element["argument"] as Node, module, seen)
         : typeof value === "string"
           ? [value]
           : undefined;
@@ -195,8 +246,9 @@ const whole = (object: Node | undefined): boolean =>
   nodes(object["properties"]).every((it) => it.type === "Property" && keyOf(it) !== undefined);
 
 /** The strings in the list at `path` of the object a config exports, `[]` where the config
- *  writes none, and `undefined` where only loading the config can say. */
-export function writtenStrings(text: string, path: string[]): string[] | undefined {
+ *  writes none, and `undefined` where only loading the config can say. `file` is where the text
+ *  was read, which a relative import is read beside. */
+export function writtenStrings(text: string, path: string[], file?: string): string[] | undefined {
   const program = parsed(text);
   let node = exported(text);
   if (!program) return undefined;
@@ -206,5 +258,5 @@ export function writtenStrings(text: string, path: string[]): string[] | undefin
     if (!next) return [];
     node = next;
   }
-  return strings(node, program, constsOf(program), []);
+  return strings(node, moduleOf(program, file), []);
 }

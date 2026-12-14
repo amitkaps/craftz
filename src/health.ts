@@ -122,7 +122,7 @@ function oxlint(dir: string): string | undefined {
 export function lintIgnored(dir: string): string[] | string {
   const file = join(dir, "vite.config.ts");
   const written = existsSync(file)
-    ? writtenStrings(readFileSync(file, "utf8"), ["lint", "ignorePatterns"])
+    ? writtenStrings(readFileSync(file, "utf8"), ["lint", "ignorePatterns"], file)
     : undefined;
   if (written) return written;
   const load = `import { loadUserConfig } from "vite-plus/config";
