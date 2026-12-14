@@ -147,7 +147,7 @@ A hold is a field in the repository's `craftz.config.ts`, from a rule's id to it
 export default {
   hold: {
     "tools-typescript":
-      "svelte-check accepts TypeScript 5 and 6 only. Move when its peer range takes 7.",
+      "SvelteKit and svelte-check take TypeScript 7 from 7.1 only. Move when 7.1 is out.",
   },
 };
 ```
