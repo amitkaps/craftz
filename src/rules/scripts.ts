@@ -52,8 +52,8 @@ export const VP_CHECK = "vp check --continue-on-error";
 export const checkedBy = (pkg: Pkg): string[] =>
   pkg.name === PROSE ? ["pnpm craftz check"] : ["pnpm prose check", "pnpm craftz check"];
 // How a SvelteKit repository checks its `.svelte` files' types: with tsrs, through the content
-// mapper `tsconfig.svelte.json` registers, as `tools-svelte-check` says.
-export const SVELTE_CHECK = "svelte-check --tsgo --tsconfig ./tsconfig.svelte.json";
+// mapper `tsconfig.json` registers, as `tools-svelte-check` says.
+export const SVELTE_CHECK = "svelte-check --tsgo";
 // A step that runs svelte-check some other way, which the fix rewrites where it stands.
 const isSvelteCheck = (step: string): boolean => /(^|\s)svelte-check(\s|$)/.test(step);
 // A SvelteKit check's svelte-check step, as written, after `vp check`.

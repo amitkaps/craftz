@@ -19,6 +19,7 @@ import {
   keyOf,
   literal,
   nodes,
+  parsed,
   passedTo,
   properties,
   within,
@@ -383,4 +384,59 @@ export function withRootDirs(vite: string): string {
   if (!options || at(options, ["typescript"])) return vite;
   const inside = options.start + 1;
   return `${vite.slice(0, inside)}${PIN}${vite.slice(inside)}`;
+}
+
+/** @prose
+ * # Content mappers in `vp check`
+ *
+ * tsrs reads a `.svelte` import through the tsconfig's content mapper only when told it may run
+ * one, since a mapper is a package's code. `vp check` starts the type-aware lint with no way to
+ * say so from the config ([voidzero-dev/vite-plus#3476](https://github.com/voidzero-dev/vite-plus/issues/3476)).
+ * The lint reads `TSRS_LINT_RUN_EXTERNAL_CODE` instead, so a SvelteKit config sets it.
+ *
+ * It's set in the config, since the terminal, `verify`, CI and the editor all load that file
+ * before the lint starts. A variable set in one shell or workflow would miss the others. Without
+ * it, `vp check` fails on the tsconfig's mapper, so a missing one doesn't pass quietly.
+ */
+export const RUN_EXTERNAL = "TSRS_LINT_RUN_EXTERNAL_CODE";
+
+const LETS_MAPPERS = `
+// tsrs-lint runs the tsconfig's content mappers only when told it may (voidzero-dev/vite-plus#3476).
+process.env["${RUN_EXTERNAL}"] = "1";
+`;
+
+// The name a member expression reads, as in `a.b` or `a["b"]`.
+const member = (node: Node | undefined): unknown => {
+  const property = node?.["property"] as Node | undefined;
+  return node?.["computed"] ? literal(property) : property?.["name"];
+};
+
+// Whether `node` is `process.env`.
+const isEnv = (node: Node | undefined): boolean =>
+  node?.type === "MemberExpression" &&
+  (node["object"] as Node)["name"] === "process" &&
+  member(node) === "env";
+
+/** Whether the config sets `process.env.TSRS_LINT_RUN_EXTERNAL_CODE` to `"1"` as it loads. */
+export function runsMappers(vite: string): boolean {
+  return nodes(parsed(vite)?.["body"]).some((statement) => {
+    const set = statement["expression"] as Node | undefined;
+    const left = set?.["left"] as Node | undefined;
+    return (
+      set?.type === "AssignmentExpression" &&
+      left?.type === "MemberExpression" &&
+      isEnv(left["object"] as Node) &&
+      member(left) === RUN_EXTERNAL &&
+      literal(set["right"] as Node) === "1"
+    );
+  });
+}
+
+/** A Vite config that sets the variable after its imports, or unchanged where it doesn't parse. */
+export function withMappers(vite: string): string {
+  const body = nodes(parsed(vite)?.["body"]);
+  if (!body.length) return vite;
+  const imports = body.filter((statement) => statement.type === "ImportDeclaration");
+  const after = imports.at(-1)?.end ?? body[0]?.start ?? 0;
+  return `${vite.slice(0, after)}\n${LETS_MAPPERS}${vite.slice(after)}`;
 }

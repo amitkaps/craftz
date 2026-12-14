@@ -18,7 +18,7 @@ import { type FormatConfig, format } from "vite-plus/fmt";
 import { partNames, parts, printed, printedPart, stated } from "../src/stated.ts";
 import { CRAFTZ, type Pkg, VERSIONS, here, readPkg, standard } from "../src/reference.ts";
 import { shipped } from "../src/worker.ts";
-import { withoutKey } from "../src/edit.ts";
+import { runsMappers, withoutKey } from "../src/edit.ts";
 import { rulesetFor } from "../src/settings.ts";
 import { checks, type Repo, worker } from "../src/survey.ts";
 
@@ -195,26 +195,40 @@ test("no repository installs typescript, and the fix removes each build of it", 
   expect(drift()).toEqual([]);
 });
 
-test("a SvelteKit repository checks .svelte types with tsrs through craftz's tsconfig.svelte.json", () => {
+test("a SvelteKit repository lets vp check run the content mapper, and the fix sets it up", () => {
   const dir = tmp("craftz-svelte-check-");
   const rule = RULES.find((r) => r.id === "tools-svelte-check");
   const kit = { devDependencies: { "@sveltejs/kit": "3.5.2", tsrs: "7.0.0" } };
   writeFileSync(join(dir, "package.json"), JSON.stringify(kit));
+  // craftz 0.40's file, which tsconfig.json replaces.
+  writeFileSync(join(dir, "tsconfig.svelte.json"), "{}");
+  const config = 'import { defineConfig } from "vite-plus";\n\nexport default defineConfig({});\n';
+  writeFileSync(join(dir, "vite.config.ts"), config);
   const repo = () => {
     const pkg = readPkg(dir);
-    const svelte = join(dir, "tsconfig.svelte.json");
-    const files = existsSync(svelte)
-      ? { "tsconfig.svelte.json": readFileSync(svelte, "utf8") }
-      : {};
+    // As the survey reads them, a missing file as "".
+    const files = Object.fromEntries(
+      ["tsconfig.svelte.json", "vite.config.ts"].map((name) => [
+        name,
+        existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : "",
+      ]),
+    );
     return { pkg, deps: { ...pkg.devDependencies }, files } as unknown as Repo;
   };
   expect(rule?.check(repo())?.drift).toEqual([
-    "no tsconfig.svelte.json",
+    "tsconfig.svelte.json is left, and tsconfig.json registers the mapper now",
+    "vite.config.ts doesn't set process.env.TSRS_LINT_RUN_EXTERNAL_CODE, so vp check can't run the mapper",
     `tsrs is 7.0.0, not ${VERSIONS["tsrs"]}`,
     `@sveltejs/ts-content-mapper is undefined, not ${VERSIONS["@sveltejs/ts-content-mapper"]}`,
   ]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(rule?.check(repo())?.drift).toEqual([]);
+  expect(existsSync(join(dir, "tsconfig.svelte.json"))).toBe(false);
+  // The variable is set once, after the imports, and the config is otherwise as it was.
+  const vite = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  expect(vite.match(/TSRS_LINT_RUN_EXTERNAL_CODE"\] = "1"/g)).toHaveLength(1);
+  expect(vite.indexOf("TSRS")).toBeGreaterThan(vite.indexOf("vite-plus"));
+  expect(vite.indexOf("TSRS")).toBeLessThan(vite.indexOf("export default"));
   expect(Object.keys(readPkg(dir).devDependencies ?? {})).toEqual([
     "@sveltejs/kit",
     "@sveltejs/ts-content-mapper",
@@ -224,7 +238,17 @@ test("a SvelteKit repository checks .svelte types with tsrs through craftz's tsc
   expect(rule?.check({ pkg: {}, deps: {}, files: {} } as unknown as Repo)).toBeUndefined();
 });
 
-test("a SvelteKit tsconfig extends $app/tsconfig and adds $app/types, and the fix writes both", () => {
+test("the variable is read where the config sets it as it loads, to 1", () => {
+  const sets = (line: string) => runsMappers(`import x from "y";\n${line}\nexport default {};\n`);
+  expect(sets('process.env["TSRS_LINT_RUN_EXTERNAL_CODE"] = "1";')).toBe(true);
+  expect(sets('process.env.TSRS_LINT_RUN_EXTERNAL_CODE = "1";')).toBe(true);
+  expect(sets('process.env.TSRS_LINT_RUN_EXTERNAL_CODE = "0";')).toBe(false);
+  expect(sets('// process.env.TSRS_LINT_RUN_EXTERNAL_CODE = "1";')).toBe(false);
+  expect(sets('if (x) process.env.TSRS_LINT_RUN_EXTERNAL_CODE = "1";')).toBe(false);
+  expect(sets('env.TSRS_LINT_RUN_EXTERNAL_CODE = "1";')).toBe(false);
+});
+
+test("a SvelteKit tsconfig extends $app/tsconfig, adds $app/types and the mapper, and the fix writes them", () => {
   const dir = tmp("craftz-kit-tsconfig-");
   const rule = RULES.find((r) => r.id === "tools-tsconfig");
   const pkg = { devDependencies: { "@sveltejs/kit": "3.5.2" } };
@@ -239,12 +263,20 @@ test("a SvelteKit tsconfig extends $app/tsconfig and adds $app/types, and the fi
   writeFileSync(file, JSON.stringify({ compilerOptions, include: ["src"] }));
   expect(drift()).toEqual([
     "tsconfig.json doesn't extend $app/tsconfig",
+    "tsconfig.json doesn't register craftz's content mapper for .svelte files",
     'compilerOptions.types is ["node"], not ["node","$app/types"]',
   ]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
     extends: "$app/tsconfig",
     compilerOptions: { ...compilerOptions, types: ["node", "$app/types"] },
+    contentMappers: [
+      {
+        package: "@sveltejs/ts-content-mapper",
+        include: ["src/**/*"],
+        extensions: [".svelte"],
+      },
+    ],
     include: ["src"],
   });
   expect(drift()).toEqual([]);
@@ -640,7 +672,7 @@ test("a SvelteKit check runs svelte-check with tsrs after vp check, and the fix 
     expect(drift()).toEqual([]);
     return read().scripts?.["check"];
   };
-  const svelte = "svelte-check --tsgo --tsconfig ./tsconfig.svelte.json";
+  const svelte = "svelte-check --tsgo";
   const tail = "pnpm prose check && pnpm craftz check";
   write(`svelte-kit sync && vp check --continue-on-error && ${tail}`);
   expect(drift()).toEqual([`check doesn't run ${svelte}`]);
@@ -649,7 +681,7 @@ test("a SvelteKit check runs svelte-check with tsrs after vp check, and the fix 
   );
   expect(
     fixed(
-      `vp check --continue-on-error && svelte-check --tsgo --tsconfig ./tsconfig.json && ${tail}`,
+      `vp check --continue-on-error && svelte-check --tsgo --tsconfig ./tsconfig.svelte.json && ${tail}`,
     ),
   ).toBe(`vp check --continue-on-error && ${svelte} && ${tail}`);
 });
