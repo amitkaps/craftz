@@ -2,14 +2,15 @@
  * # Code health
  *
  * How much of a repository's code is past a target for how easy it is to read and change. Oxlint's
- * own rules count it, by complexity, nesting, parameters and the lines of code in a function or a
- * file. [`tools-code-health`](../docs/rules.md#tools-code-health) holds each count to the one
+ * own rules count it, by complexity, nesting, parameters, the lines of code in a function or a
+ * file, and the imports that close a cycle. [`tools-code-health`](../docs/rules.md#tools-code-health) holds each count to the one
  * [`craftz.config.ts`](departures.ts) records, which only goes down.
  *
  * Package size and speed are measures of their own. A lint rule at the target would fail every
  * place past it today, and each would need a disable comment, which hides it. A count lets the
  * places stay while it stops new ones, and `craftz fix` lowers the record as they go. It runs the
- * oxlint Vite+ installs, without types, once, and reads each place's size from its message.
+ * oxlint Vite+ installs, without types, once, and reads each place's size from its message. A
+ * cycle has no size, so each import in one counts once, and the run takes about twice as long.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -20,18 +21,36 @@ import { dirname, join } from "node:path";
 import { discard, temporary } from "./temp.ts";
 
 /** One of the measures, by its name in the record, and the oxlint rule that finds it. */
-type Measure = {
+type Measured = {
   name: string;
   rule: string;
-  target: number;
   // What a place past a band is, as a count of them reads, like "3 functions over 50 lines".
   words: (band: number) => string;
   // Whether a test file counts. A long test file costs less than a long source file.
   tests: boolean;
+};
+
+/** A measure of each place's size, past its target and each doubling of it. */
+type Sized = Measured & {
+  sized: true;
+  target: number;
   // The grammar of oxlint's message for a place, as [messages.ts](messages.ts) reads it, with the
   // place's size as `value` and the rule's limit as `max`. One rule says its limit in `help`.
   says: { message: string; help?: string };
 };
+
+/** A measure of places with no size, counted in one band at a target of 0. Its rule is a
+ *  plugin's, with the options it runs with, and its message is a fixed text. */
+type Counted = Measured & {
+  sized: false;
+  target: 0;
+  plugin: string;
+  options: Record<string, unknown>;
+  says: { message: string };
+};
+
+/** A measure, of each place's size or of places with none. */
+export type Measure = Sized | Counted;
 
 // Lines count code only, so a comment that explains the code doesn't count against it.
 const CODE = { skipBlankLines: true, skipComments: true };
@@ -40,6 +59,7 @@ const CODE = { skipBlankLines: true, skipComments: true };
 export const MEASURES: Measure[] = [
   {
     name: "complexity",
+    sized: true,
     rule: "complexity",
     target: 20,
     words: (band) => `functions with a complexity over ${band}`,
@@ -48,6 +68,7 @@ export const MEASURES: Measure[] = [
   },
   {
     name: "functionLoc",
+    sized: true,
     rule: "max-lines-per-function",
     target: 50,
     words: (band) => `functions over ${band} lines`,
@@ -56,6 +77,7 @@ export const MEASURES: Measure[] = [
   },
   {
     name: "depth",
+    sized: true,
     rule: "max-depth",
     target: 4,
     words: (band) => `blocks nested over ${band} deep`,
@@ -64,6 +86,7 @@ export const MEASURES: Measure[] = [
   },
   {
     name: "params",
+    sized: true,
     rule: "max-params",
     target: 4,
     words: (band) => `functions with over ${band} parameters`,
@@ -72,16 +95,40 @@ export const MEASURES: Measure[] = [
   },
   {
     name: "fileLoc",
+    sized: true,
     rule: "max-lines",
     target: 300,
     words: (band) => `source files over ${band} lines`,
     tests: false,
     says: { message: "File has too many lines ({value}).", help: "Maximum allowed is {max}." },
   },
+  {
+    name: "cycleImports",
+    sized: false,
+    rule: "no-cycle",
+    target: 0,
+    plugin: "import",
+    // Oxlint leaves out an import of types alone unless told, and a type binds as a value does.
+    options: { ignoreTypes: false },
+    words: () => "imports in a cycle",
+    tests: true,
+    says: { message: "Dependency cycle detected" },
+  },
 ];
 
-const options = (measure: Measure, max: number) =>
-  measure.rule.startsWith("max-lines") ? { max, ...CODE } : { max };
+// The rule's name and settings, as oxlint's config takes them.
+const configured = (measure: Measure): [string, unknown[]] =>
+  measure.sized
+    ? [
+        measure.rule,
+        [
+          "error",
+          measure.rule.startsWith("max-lines")
+            ? { max: measure.target, ...CODE }
+            : { max: measure.target },
+        ],
+      ]
+    : [`${measure.plugin}/${measure.rule}`, ["error", measure.options]];
 
 /** @prose
  * # Bands
@@ -150,7 +197,7 @@ console.log(JSON.stringify(loaded?.config?.lint?.ignorePatterns ?? []));`;
     : "lint.ignorePatterns isn't a list of patterns";
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 // One diagnostic of oxlint's JSON, as a measure's rule and the place, or a throw where it isn't
@@ -196,6 +243,12 @@ function sizeOf(
   where: string,
   bin: string,
 ): number {
+  if (!measure.sized) {
+    if (String(diagnostic["message"]) === measure.says.message) return 1;
+    throw new Error(
+      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message at ${where} that isn't craftz's: ${JSON.stringify(diagnostic["message"])}`,
+    );
+  }
   const message = slotsOf(measure.says.message, String(diagnostic["message"]));
   const help = measure.says.help ? slotsOf(measure.says.help, String(diagnostic["help"])) : {};
   const value = message?.["value"];
@@ -210,10 +263,10 @@ function sizeOf(
 // Each place oxlint finds past a measure's target, with its size.
 function linted({ bin, dir, ignore }: Linter): Found[] {
   const config = {
-    plugins: [],
+    plugins: [...new Set(MEASURES.flatMap((it) => (it.sized ? [] : [it.plugin])))],
     // Oxlint runs its correctness rules unless told not to, and only the measures are read.
     categories: { correctness: "off" },
-    rules: Object.fromEntries(MEASURES.map((it) => [it.rule, ["error", options(it, it.target)]])),
+    rules: Object.fromEntries(MEASURES.map(configured)),
   };
   const folder = temporary("craftz-health-");
   try {
@@ -254,6 +307,7 @@ export function placesIn(dir: string): Places | string | undefined {
   return Object.fromEntries(
     MEASURES.map((measure) => {
       const sizes = found.filter((it) => it.measure === measure);
+      if (!measure.sized) return [measure.name, { 0: sizes.map((it) => it.where).sort() }];
       const bands: Bands = {};
       for (let band = measure.target; ; band *= 2) {
         const over = sizes.filter((it) => it.value > band).map((it) => it.where);
@@ -264,123 +318,3 @@ export function placesIn(dir: string): Places | string | undefined {
     }),
   );
 }
-
-/** @prose
- * # The record
- *
- * `codeHealth` in `craftz.config.ts` holds each measure as its target and how many places are over
- * each band, like `functionLoc: { target: 50, over: { 50: 15, 100: 2 } }`, so the file says what
- * its numbers count. A band it doesn't list has none.
- *
- * The target is the one here, written beside the counts measured against it. A count against
- * another target says nothing about this one, so the check fails it, and the fix records new
- * counts. A record from before the bands, with one count over the target, is counted again the
- * same way. The fix never raises a band's count, so a band it hadn't measured would stay failed.
- */
-export type Entry = { target: number; over: Record<number, number>; unbanded?: true };
-
-/** What a repository records, by measure. */
-export type Recorded = Record<string, Entry>;
-
-/** A record with nothing over any target, which a new repository starts with. */
-export const NONE: Recorded = Object.fromEntries(
-  MEASURES.map((it) => [it.name, { target: it.target, over: { [it.target]: 0 } }]),
-);
-
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0;
-
-// Whether `band` is `target` or a doubling of it.
-const isBand = (band: number, target: number): boolean => {
-  let at = target;
-  while (at < band) at *= 2;
-  return at === band;
-};
-
-// One measure's entry, or why it isn't one.
-function entryOf(name: string, entry: unknown): Entry | string {
-  const shape = `codeHealth.${name} isn't a target and a count over each band`;
-  if (!isRecord(entry) || !isCount(entry["target"]) || entry["target"] === 0) return shape;
-  const target = entry["target"];
-  const over = entry["over"];
-  if (isCount(over)) return { target, over: { [target]: over }, unbanded: true };
-  if (!isRecord(over)) return shape;
-  const counts: Record<number, number> = {};
-  for (const [band, count] of Object.entries(over)) {
-    if (!isCount(count)) return shape;
-    if (!isBand(Number(band), target))
-      return `codeHealth.${name} counts over ${band}, which isn't ${target} or a doubling of it`;
-    counts[Number(band)] = count;
-  }
-  return { target, over: counts };
-}
-
-/** What `codeHealth` records, or the reason it can't be read. */
-export function recorded(value: unknown): Recorded | string {
-  if (value === undefined) return {};
-  if (!isRecord(value)) return "codeHealth isn't an object of measures";
-  const entries: Recorded = {};
-  for (const [name, entry] of Object.entries(value)) {
-    if (!MEASURES.some((it) => it.name === name)) return `codeHealth.${name} isn't a measure`;
-    const read = entryOf(name, entry);
-    if (typeof read === "string") return read;
-    entries[name] = read;
-  }
-  return entries;
-}
-
-// Each band found or recorded, lowest first.
-const bandsOf = (found: Bands, was: Entry): number[] =>
-  [...new Set([...Object.keys(found), ...Object.keys(was.over)].map(Number))].sort((a, b) => a - b);
-
-/** Where each count differs from the record, in words, which is nothing when none does. */
-export function healthDrift(places: Places, record: Recorded): string[] {
-  return MEASURES.flatMap(({ name, target, words }) => {
-    const found = places[name] ?? {};
-    const was = record[name];
-    if (was === undefined) {
-      const count = found[target]?.length ?? 0;
-      return [`records no count of ${words(target)}, which is ${count}: \`craftz fix\` records it`];
-    }
-    if (was.target !== target)
-      return [
-        `records ${name} against a target of ${was.target}, not ${target}: \`craftz fix\` records it again`,
-      ];
-    if (was.unbanded)
-      return [
-        `records ${name} as one count, not one for each doubling of ${target}: \`craftz fix\` records them`,
-      ];
-    return bandsOf(found, was).flatMap((band) => {
-      const now = found[band] ?? [];
-      const then = was.over[band] ?? 0;
-      if (now.length > then)
-        return [`has ${now.length} ${words(band)}, over the ${then} recorded: ${now.join(", ")}`];
-      if (now.length < then)
-        return [
-          `has ${now.length} ${words(band)}, under the ${then} recorded: \`craftz fix\` lowers it`,
-        ];
-      return [];
-    });
-  });
-}
-
-/** The record with each count that's missing, measured against another target or gone down set
- *  to what's found. A count that went up stays, since a fix never raises it. A band past the
- *  target with none isn't written. */
-export const lowered = (places: Places, record: Recorded): Recorded =>
-  Object.fromEntries(
-    MEASURES.map(({ name, target }) => {
-      const found = places[name] ?? {};
-      const was = record[name];
-      const kept = was && was.target === target ? was : undefined;
-      const over: Record<number, number> = {};
-      for (const band of bandsOf(found, kept ?? { target, over: {} })) {
-        const now = found[band]?.length ?? 0;
-        // A record from before the bands counted only the target's band, so the others are new.
-        const then = kept && !(kept.unbanded && band !== target) ? (kept.over[band] ?? 0) : now;
-        const count = Math.min(now, then);
-        if (count || band === target) over[band] = count;
-      }
-      return [name, { target, over }];
-    }),
-  );

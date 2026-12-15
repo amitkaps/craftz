@@ -10,5 +10,6 @@ export default {
     depth: { target: 4, over: { 4: 0 } },
     params: { target: 4, over: { 4: 4 } },
     fileLoc: { target: 300, over: { 300: 7 } },
+    cycleImports: { target: 0, over: { 0: 0 } },
   },
 };

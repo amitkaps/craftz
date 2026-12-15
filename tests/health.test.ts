@@ -14,16 +14,8 @@ import type { Departures } from "../src/types.ts";
 import { here } from "../src/reference.ts";
 import { RULES } from "../src/rules.ts";
 import { checkFolder } from "../src/survey.ts";
-import {
-  MEASURES,
-  NONE,
-  lowered,
-  recorded,
-  healthDrift,
-  lintIgnored,
-  placesIn,
-  type Recorded,
-} from "../src/health.ts";
+import { MEASURES, lintIgnored, placesIn } from "../src/health.ts";
+import { NONE, lowered, recorded, healthDrift, type Recorded } from "../src/record.ts";
 
 // A function with `count` parameters.
 const params = (name: string, count: number) =>
@@ -91,6 +83,26 @@ test("each measure's grammar reads oxlint's message for every way to write a fun
   expect([at("functionLoc", 100), at("functionLoc", 200)]).toEqual([FORMS, 0]);
   expect([at("depth", 4), at("depth", 8)]).toEqual([FORMS, 0]);
   expect([at("fileLoc", 1200), at("fileLoc", 2400)]).toEqual([1, 0]);
+});
+
+// Oxlint's own default leaves out an import of types alone, which binds a module to its maker as
+// much as a value does, so the count takes it in.
+test("each import that closes a cycle counts, a type's import too", () => {
+  const dir = repository({
+    "src/a.ts": 'import { b } from "./b.ts";\nexport const a = () => b;\n',
+    "src/b.ts": 'import { a } from "./a.ts";\nexport const b = () => a;\n',
+    "src/shape.ts":
+      'import type { Made } from "./maker.ts";\nexport type Shape = { made: Made };\n',
+    "src/maker.ts":
+      'import type { Shape } from "./shape.ts";\nexport type Made = { shape?: Shape };\n',
+    "src/leaf.ts": 'import { a } from "./a.ts";\nexport const leaf = a;\n',
+  });
+  const places = placesIn(dir);
+  if (typeof places !== "object") throw new Error(`no places: ${places}`);
+  // A count has no size, so it has one band, at 0, and a place is each import in a cycle.
+  expect(places["cycleImports"]).toEqual({
+    0: ["src/a.ts:1", "src/b.ts:1", "src/maker.ts:1", "src/shape.ts:1"],
+  });
 });
 
 test("oxlint finds the places over each band, and a test file may be long", () => {
@@ -189,6 +201,17 @@ test("each band's count only goes down, and a count over it names each place", (
     "codeHealth.params counts over 6, which isn't 4 or a doubling of it",
   );
   expect(recorded([])).toBe("codeHealth isn't an object of measures");
+  // A count with no size is recorded at a target of 0, its one band, and a size can't be.
+  const cycles = { cycleImports: { target: 0, over: { 0: 2 } } };
+  expect(recorded(cycles)).toEqual(cycles);
+  expect(recorded({ cycleImports: { target: 0, over: { 1: 2 } } })).toBe(
+    "codeHealth.cycleImports counts over 1, which isn't its one band, 0",
+  );
+  expect(recorded({ params: { target: 0, over: { 0: 1 } } })).toBe(shape);
+  const cyclic = { ...none, cycleImports: { 0: ["a.ts:1", "b.ts:1", "c.ts:4"] } };
+  expect(healthDrift(cyclic, { ...NONE, ...cycles })).toEqual([
+    "has 3 imports in a cycle, over the 2 recorded: a.ts:1, b.ts:1, c.ts:4",
+  ]);
 });
 
 test("tools-code-health checks a folder, and its fix records the counts", async () => {

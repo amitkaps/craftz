@@ -27,7 +27,8 @@ import { type Worker, workerIn } from "../worker.ts";
 import { RUN_EXTERNAL, runsMappers, unlike, withMappers, withValues } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
-import { lowered, recorded, healthDrift, placesIn } from "../health.ts";
+import { placesIn } from "../health.ts";
+import { lowered, recorded, healthDrift } from "../record.ts";
 import { departuresAt, moveDepartures, setDepartures } from "../departures.ts";
 import type { Rule } from "../types.ts";
 import {
