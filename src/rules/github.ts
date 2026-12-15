@@ -9,8 +9,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Pkg, ciOnLaptop, readPkg } from "../reference.ts";
 import { rulesetFor, writeRuleset } from "../settings.ts";
-import type { Rule } from "../rules.ts";
-import type { BranchRule } from "../survey.ts";
+import type { BranchRule, Rule } from "../types.ts";
 import { CI, BROWSER, drifted, owns, unread } from "./shared.ts";
 
 // Each rule in the file has to be there, with the parameters the file sets. Other parameters,

@@ -8,8 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Pkg, here, read, readJson, readPkg, versionsIn } from "../reference.ts";
-import type { Finding, Repo } from "../survey.ts";
-import type { Rule } from "../rules.ts";
+import type { Finding, Repo, Rule } from "../types.ts";
 
 export const drifted = (drift: string[]): Finding => ({ drift });
 

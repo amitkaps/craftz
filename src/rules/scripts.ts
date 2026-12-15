@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { type Pkg, isCraftz, onSvelteKit, readPkg, standard, read, steps } from "../reference.ts";
 import { allRuns, pinsRootDirs, uncached, withCached, withRootDirs, withVerify } from "../edit.ts";
 import { type Worker, workerIn } from "../worker.ts";
-import type { Rule } from "../rules.ts";
+import type { Rule } from "../types.ts";
 import { writePkg, drifted } from "./shared.ts";
 
 export const standardScripts = standard.scripts ?? {};

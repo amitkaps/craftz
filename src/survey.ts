@@ -8,12 +8,13 @@
  * copy of them to keep in step. [The rules](../docs/rules.md) say what each check means.
  */
 import { join } from "node:path";
-import { RENAMED, type Rule, RULES, holdsOf } from "./rules.ts";
+import { RENAMED, RULES, holdsOf } from "./rules.ts";
+import type { BranchRule, Files, Finding, Repo, Rule } from "./types.ts";
 import { githubLogin } from "./settings.ts";
 import { parts, stated } from "./stated.ts";
 import { OWNER, TOPIC, type Pkg, origin, read } from "./reference.ts";
 import { type Worker, worker } from "./worker.ts";
-import { DEPARTURES, type Departures, departuresIn } from "./departures.ts";
+import { DEPARTURES, departuresIn } from "./departures.ts";
 
 export { type Worker, origin, worker };
 
@@ -83,8 +84,6 @@ const FILES = [
   "scripts/gone.ts",
 ];
 
-type Files = Record<string, string>;
-
 function fromDisk(dir: string): Files {
   return Object.fromEntries(FILES.map((file) => [file, read(join(dir, file))]));
 }
@@ -96,8 +95,6 @@ function fromDisk(dir: string): Files {
  * without a login, and `github-rules` compares them with [.github/ruleset.json](../reference/.github/ruleset.json). A
  * `GITHUB_TOKEN`, when set, only raises the rate limit.
  */
-export type BranchRule = { type: string; parameters?: Record<string, unknown> };
-
 /** @prose
  * # GitHub's rate limit
  *
@@ -137,41 +134,6 @@ export async function repoLabels(repo: string): Promise<string[] | Error> {
   const found = (await github(`${repo}/labels?per_page=100`)) as { name: string }[] | Error;
   return found instanceof Error ? found : found.map((label) => label.name);
 }
-
-export type Repo = {
-  pkg: Pkg;
-  // What `craftz.config.ts` states, or why it can't be read.
-  departures: Departures | string;
-  files: Files;
-  deps: Record<string, string>;
-  vitePlus?: string | undefined;
-  worker?: Worker | undefined;
-  // Left out for a folder that isn't on GitHub yet.
-  rules?: BranchRule[] | Error;
-  labels?: string[] | Error;
-  // The folder, where the repository is read from disk, for a check that runs a tool in it.
-  dir?: string;
-};
-
-/** @prose
- * # The checks
- *
- * Each check covers one part of the rules, and they run in the order of the rules' parts, so
- * what a check prints reads like the rules.
- *
- * A check returns what the repository has, like the version it pins, and what has drifted, which is empty when
- * nothing has. It returns `undefined` when it doesn't apply, like the Cloudflare check for a
- * package with no site, or the typescript check for a repository without typescript. A check
- * that couldn't be made says why in `unchecked`, with no drift.
- */
-export type Finding = {
-  value?: string | undefined;
-  drift: string[];
-  held?: string;
-  unchecked?: string;
-  // The id of the rule it checks, when the rule has one.
-  rule?: string;
-};
 
 /** @prose
  * # Holds

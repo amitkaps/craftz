@@ -20,7 +20,8 @@ import { CRAFTZ, type Pkg, VERSIONS, here, readPkg, standard } from "../src/refe
 import { shipped } from "../src/worker.ts";
 import { runsMappers, withoutKey } from "../src/edit.ts";
 import { rulesetFor } from "../src/settings.ts";
-import { checks, type Repo, worker } from "../src/survey.ts";
+import { checks, worker } from "../src/survey.ts";
+import type { Repo } from "../src/types.ts";
 
 const checked = RULES.map((rule) => rule.id);
 const statedIds = stated().map((s) => s.id);

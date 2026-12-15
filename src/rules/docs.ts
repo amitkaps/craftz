@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OWNER, type Pkg, read, readPkg, here } from "../reference.ts";
-import type { Rule } from "../rules.ts";
+import type { Rule } from "../types.ts";
 import { anchors, linkedRules } from "../stated.ts";
 import { CONFIG } from "../worker.ts";
 import { drifted, CLAUDE, owns } from "./shared.ts";

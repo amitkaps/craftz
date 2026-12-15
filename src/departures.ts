@@ -19,11 +19,9 @@ import { withValues, withoutKey } from "./edit.ts";
 import { readPkg } from "./reference.ts";
 import { keyed, written } from "./ruled.ts";
 import { writePkg } from "./rules/shared.ts";
+import type { Departures } from "./types.ts";
 
 export const DEPARTURES = "craftz.config.ts";
-
-/** What `craftz.config.ts` states. `codeHealth` is read by [health.ts](health.ts). */
-export type Departures = { hold?: Record<string, string>; codeHealth?: unknown };
 
 const KEYS = ["hold", "codeHealth"];
 

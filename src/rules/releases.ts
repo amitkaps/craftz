@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { readPkg, versionsIn } from "../reference.ts";
 import { PACKED } from "../ruled.ts";
 import { LABELS, writeLabels } from "../settings.ts";
-import type { Rule } from "../rules.ts";
+import type { Rule } from "../types.ts";
 import { rule, unruled } from "./tools.ts";
 import { RELEASE_FILES, drifted, owns, unread, writePkg } from "./shared.ts";
 

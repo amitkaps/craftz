@@ -37,7 +37,8 @@ import { finding, printOne } from "@amitkaps/markz/rules";
 import { craftzRules, help, helpOn, printed, printedPart, show } from "./stated.ts";
 import { notes } from "./notes.ts";
 import { type Command, type Parsed, SPECS, parsed } from "./args.ts";
-import { type Finding, checkFolder, origin } from "./survey.ts";
+import { checkFolder, origin } from "./survey.ts";
+import type { Finding } from "./types.ts";
 import { workerIn } from "./worker.ts";
 
 // Each drift a finding, in markz's line. Drift is a warning, and a held rule's drift ends with
