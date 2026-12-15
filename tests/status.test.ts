@@ -29,26 +29,66 @@ test("each workflow's latest run on main, where going isn't failing", () => {
   expect(runsIn([run("CI", "completed", "failure")])[0]?.ok).toBe(false);
 });
 
+const build = (
+  status: string,
+  build_outcome: string | null,
+  created_on = "2026-10-19T20:49:13.843Z",
+  commit_hash = "f7b110e85d",
+) => ({
+  build_uuid: "x",
+  status,
+  build_outcome,
+  created_on,
+  build_trigger_metadata: { commit_hash, deploy_command: "pnpm run ship" },
+});
+// Five minutes after the build above started.
+const soon = new Date("2026-10-19T20:54:00Z");
+
 test("a build that's done says how, and one that's running isn't a failure", () => {
-  const build = (status: string, build_outcome: string | null) => ({
-    build_uuid: "x",
-    status,
-    build_outcome,
-    created_on: "2026-10-19T20:49:13.843Z",
-    build_trigger_metadata: { commit_hash: "f7b110e85d", deploy_command: "pnpm run ship" },
-  });
-  expect(buildIn(build("stopped", "success"))).toEqual({
+  expect(buildIn([build("stopped", "success")], soon)).toEqual({
     what: "build",
     found: "success on f7b110e, 2026-10-19 20:49 UTC, deployed with pnpm run ship",
     ok: true,
   });
-  expect(buildIn(build("stopped", "failure")).ok).toBe(false);
-  expect(buildIn(build("running", null))).toEqual({
+  expect(buildIn([build("stopped", "failure")], soon).ok).toBe(false);
+  const earlier = build("stopped", "success", "2026-10-19T18:00:00Z", "ccccccc3");
+  expect(buildIn([build("running", null), earlier], soon)).toEqual({
     what: "build",
-    found: "running on f7b110e, started 2026-10-19 20:49 UTC",
+    found:
+      "running on f7b110e, started 2026-10-19 20:49 UTC, and live is ccccccc, from 2026-10-19 18:00 UTC",
     ok: true,
   });
-  expect(buildIn(undefined).ok).toBe(false);
+  expect(buildIn([], soon).ok).toBe(false);
+});
+
+test("a build still going after 20 minutes is stuck, and fails", () => {
+  const later = new Date("2026-10-19T21:10:00Z");
+  expect(buildIn([build("queued", null)], later)).toEqual({
+    what: "build",
+    found:
+      "queued on f7b110e, started 2026-10-19 20:49 UTC, stuck for 20 minutes or more, and no build listed has succeeded",
+    ok: false,
+  });
+  expect(buildIn([build("running", null)], new Date("2026-10-19T21:08:00Z")).ok).toBe(true);
+});
+
+test("a build that isn't a success says which one is live", () => {
+  const builds = [
+    build("stopped", "fail", "2026-10-19T20:49:13Z", "aaaaaaa1"),
+    build("stopped", "skipped", "2026-10-19T19:00:00Z", "bbbbbbb2"),
+    build("stopped", "success", "2026-10-18T09:30:00Z", "ccccccc3"),
+  ];
+  expect(buildIn(builds, soon)).toEqual({
+    what: "build",
+    found: "fail on aaaaaaa, 2026-10-19 20:49 UTC, and live is ccccccc, from 2026-10-18 09:30 UTC",
+    ok: false,
+  });
+  expect(buildIn([build("running", null), ...builds], soon).found).toBe(
+    "running on f7b110e, started 2026-10-19 20:49 UTC, and live is ccccccc, from 2026-10-18 09:30 UTC",
+  );
+  expect(buildIn(builds.slice(0, 2), soon).found).toBe(
+    "fail on aaaaaaa, 2026-10-19 20:49 UTC, and no build listed has succeeded",
+  );
 });
 
 test("a version npm doesn't have yet is said, not failed", () => {

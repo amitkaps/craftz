@@ -72,25 +72,53 @@ export function runsIn(runs: Run[]): Line[] {
   });
 }
 
-/** The latest build, as a line. */
-export function buildIn(build: Build | undefined): Line {
+/** @prose
+ * # The build's line
+ *
+ * The line is the Worker's latest build. One still going after 20 minutes is stuck and fails.
+ *
+ * Twenty is twice the 10 minutes at which CI stops its job. When the latest build isn't a success,
+ * the line also names the live one, the last that succeeded. So a run of failed builds shows how
+ * old the site is.
+ */
+const STUCK_MINUTES = 20;
+
+export function buildIn(builds: Build[], now: Date): Line {
+  const [build] = builds;
   if (!build) return { what: "build", found: "none yet", ok: false };
   const meta = build.build_trigger_metadata ?? {};
   const commit = meta.commit_hash ? ` on ${short(meta.commit_hash)}` : "";
   const with_ = meta.deploy_command ? `, deployed with ${meta.deploy_command}` : "";
   if (build.status !== "stopped") {
+    const minutes = (now.getTime() - Date.parse(build.created_on)) / 60_000;
+    const stuck = minutes >= STUCK_MINUTES;
+    const found = `${build.status}${commit}, started ${when(build.created_on)}`;
     return {
       what: "build",
-      found: `${build.status}${commit}, started ${when(build.created_on)}`,
-      ok: true,
+      found: `${found}${stuck ? `, stuck for ${STUCK_MINUTES} minutes or more` : ""}${liveIn(builds)}`,
+      ok: !stuck,
     };
   }
   const outcome = build.build_outcome ?? "unknown";
+  if (outcome === "success")
+    return {
+      what: "build",
+      found: `success${commit}, ${when(build.created_on)}${with_}`,
+      ok: true,
+    };
   return {
     what: "build",
-    found: `${outcome}${commit}, ${when(build.created_on)}${outcome === "success" ? with_ : ""}`,
-    ok: outcome === "success",
+    found: `${outcome}${commit}, ${when(build.created_on)}${liveIn(builds)}`,
+    ok: false,
   };
+}
+
+// The build that's live, the last that succeeded, when the latest isn't it.
+function liveIn(builds: Build[]): string {
+  const live = builds.find((it) => it.build_outcome === "success");
+  if (!live) return ", and no build listed has succeeded";
+  const hash = live.build_trigger_metadata?.commit_hash;
+  return `, and live is ${hash ? short(hash) : "a build"}, from ${when(live.created_on)}`;
 }
 
 /** What npm serves as latest, next to the version in package.json on main. */
@@ -233,7 +261,7 @@ export async function status(
   }
   const builds = cf("builds", "list", "--worker", found.id) as Build[];
   const build = builds[0];
-  lines.push(buildIn(build));
+  lines.push(buildIn(builds, new Date()));
   lines.push(...(await addresses(site, found.dev)), audienceOf(site));
   return { lines, ...out, ...(build ? { build: build.build_uuid } : {}) };
 }
