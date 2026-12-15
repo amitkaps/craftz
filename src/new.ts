@@ -45,7 +45,7 @@ import { runBlock } from "./edit.ts";
 import { writeOutline } from "./gone.ts";
 import { type Config, RULED, written } from "./ruled.ts";
 import { DEPARTURES, departuresText } from "./departures.ts";
-import { NONE } from "./health.ts";
+import { NONE } from "./record.ts";
 import { type Run } from "./upgrade.ts";
 import { type FormatConfig, format } from "vite-plus/fmt";
 
