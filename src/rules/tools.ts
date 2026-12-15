@@ -29,7 +29,7 @@ import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
 import { lowered, recorded, healthDrift, placesIn } from "../health.ts";
 import { departuresAt, moveDepartures, setDepartures } from "../departures.ts";
-import type { Rule } from "../rules.ts";
+import type { Rule } from "../types.ts";
 import {
   EDITOR,
   type Json,

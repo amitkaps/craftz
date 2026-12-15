@@ -13,7 +13,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { OWNER, type Pkg, TOPIC, VERSIONS, ciOnLaptop, gh, here, nodeMajor } from "./reference.ts";
-import type { BranchRule, Worker } from "./survey.ts";
+import type { BranchRule } from "./types.ts";
+import type { Worker } from "./worker.ts";
 
 const json = (file: string): unknown => JSON.parse(readFileSync(join(here, file), "utf8"));
 

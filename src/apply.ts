@@ -13,9 +13,10 @@
  * idempotent, so a run that stops partway, like GitHub's landing and Cloudflare's not, is
  * finished by running it again.
  */
-import { RULES, type Rule } from "./rules.ts";
+import { RULES } from "./rules.ts";
+import type { Repo, Rule } from "./types.ts";
 import type { Pkg } from "./reference.ts";
-import { type Repo, type Worker, branchRules, repoLabels } from "./survey.ts";
+import { type Worker, branchRules, repoLabels } from "./survey.ts";
 import {
   hasClassic,
   mergeDrift,

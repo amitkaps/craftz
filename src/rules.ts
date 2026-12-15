@@ -22,34 +22,16 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type Departures, departuresAt, moveDepartures, setDepartures } from "./departures.ts";
-import type { Pkg } from "./reference.ts";
+import { departuresAt, moveDepartures, setDepartures } from "./departures.ts";
 import { CLOUDFLARE_RULES } from "./rules/cloudflare.ts";
 import { AGENTS_RULES, DOCS_RULES } from "./rules/docs.ts";
 import { GITHUB_RULES } from "./rules/github.ts";
 import { RELEASES_RULES } from "./rules/releases.ts";
 import { SCRIPT_RULES } from "./rules/scripts.ts";
 import { TOOLCHAIN_RULES, VERSION_RULES } from "./rules/tools.ts";
-import type { Finding, Repo } from "./survey.ts";
+import type { Departures, Rule } from "./types.ts";
 
 export { type Shape, listed, shipping } from "./rules/docs.ts";
-
-export type Fix =
-  | { in: "files"; apply: (dir: string, std: string) => void }
-  | { in: "github"; apply: (repo: string, pkg: Pkg) => void };
-
-/** @prose
- * # A rule
- *
- * A rule a tool can keep a repository from, like a tool's version or the deploy, is `holdable`.
- * A repository can hold only those, as the rules' [Holds](../docs/rules.md#holds) say.
- */
-export type Rule = {
-  id: string;
-  check: (repo: Repo) => Finding | undefined;
-  fix?: Fix;
-  holdable?: boolean;
-};
 
 /** @prose
  * # Renamed ids

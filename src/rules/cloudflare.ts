@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { readPkg } from "../reference.ts";
 import { withValues, withoutKey } from "../edit.ts";
 import { WRANGLER, workerIn } from "../worker.ts";
-import type { Rule } from "../rules.ts";
+import type { Rule } from "../types.ts";
 import { unruled, WORKER } from "./tools.ts";
 import { shipFor } from "./scripts.ts";
 import { drifted, editFile, writePkg } from "./shared.ts";
