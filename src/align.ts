@@ -493,7 +493,7 @@ async function tryTrial(): Promise<{ ok: boolean; line: string }> {
   const start = { package: true, site: true, private: false, internal: false };
   try {
     const inTrial = (command: string, ...args: string[]) => sh(dir, log, command, ...args);
-    await create(dir, "trial", start, "A trial.", inTrial, tarball);
+    await create(dir, { name: "trial", description: "A trial.", start }, inTrial, tarball);
     process.stderr.write(`.  ${seconds(began)}\n`);
     return { ok: true, line: `✓ trial verified, in ${dir}` };
   } catch (error) {
