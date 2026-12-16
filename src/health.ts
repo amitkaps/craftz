@@ -10,7 +10,11 @@
  * place past it today, and each would need a disable comment, which hides it. A count lets the
  * places stay while it stops new ones, and `craftz fix` lowers the record as they go. It runs the
  * oxlint Vite+ installs, without types, once, and reads each place's size from its message. A
- * cycle has no size, so each import in one counts once, and the run takes about twice as long.
+ * cycle has no size, so each import in one counts once.
+ *
+ * Finding the file each import names is most of the run, and `cycleImports` and `fileImports`
+ * share it. The size measures add next to nothing to the parse, so the run stays within
+ * [`tools-code-health`](../docs/rules.md#tools-code-health)'s limit.
  */
 
 /** @prose

@@ -230,31 +230,38 @@ test("each band's count only goes down, and a count over it names each place", (
   ]);
 });
 
-test("tools-code-health checks a folder, and its fix records the counts", async () => {
-  const pkg = { name: "x", devDependencies: { "vite-plus": "1" } };
-  const dir = repository({
-    "package.json": JSON.stringify(pkg),
-    "vite.config.ts": 'export default { lint: { ignorePatterns: ["fixtures/**"] } };\n',
-    "src/wide.ts": params("wide", 5),
-    "fixtures/wide.ts": params("ignored", 6),
-  });
-  const size = async () =>
-    (await checkFolder(dir)).findings.find((it) => it.rule === "tools-code-health")?.drift;
-  expect(await size()).toHaveLength(MEASURES.length);
-  const fix = RULES.find((r) => r.id === "tools-code-health")?.fix;
-  if (fix?.in === "files") fix.apply(dir, here);
-  const read = () => departuresAt(dir) as Departures;
-  expect(read().codeHealth).toMatchObject({
-    params: { target: 4, over: { 4: 1 } },
-    complexity: { target: 20, over: { 20: 0 } },
-  });
-  expect(await size()).toEqual([]);
-  // The wide function growing past 8 parameters fails the check, though nothing new is over 4,
-  // and the fix leaves the record where it was.
-  writeFileSync(join(dir, "src/wide.ts"), params("wide", 9));
-  expect(await size()).toEqual([
-    "has 1 functions with over 8 parameters, over the 0 recorded: src/wide.ts:1",
-  ]);
-  if (fix?.in === "files") fix.apply(dir, here);
-  expect(read().codeHealth).toMatchObject({ params: { target: 4, over: { 4: 1 } } });
-});
+// The check runs oxlint three times and the fix twice. Each run has the 2 seconds
+// [`tools-code-health`](../docs/rules.md#tools-code-health) allows the largest repository, so
+// the test has 10, where Vitest's 5 failed it on a busy machine. Alone it takes under one.
+test(
+  "tools-code-health checks a folder, and its fix records the counts",
+  { timeout: 10_000 },
+  async () => {
+    const pkg = { name: "x", devDependencies: { "vite-plus": "1" } };
+    const dir = repository({
+      "package.json": JSON.stringify(pkg),
+      "vite.config.ts": 'export default { lint: { ignorePatterns: ["fixtures/**"] } };\n',
+      "src/wide.ts": params("wide", 5),
+      "fixtures/wide.ts": params("ignored", 6),
+    });
+    const size = async () =>
+      (await checkFolder(dir)).findings.find((it) => it.rule === "tools-code-health")?.drift;
+    expect(await size()).toHaveLength(MEASURES.length);
+    const fix = RULES.find((r) => r.id === "tools-code-health")?.fix;
+    if (fix?.in === "files") fix.apply(dir, here);
+    const read = () => departuresAt(dir) as Departures;
+    expect(read().codeHealth).toMatchObject({
+      params: { target: 4, over: { 4: 1 } },
+      complexity: { target: 20, over: { 20: 0 } },
+    });
+    expect(await size()).toEqual([]);
+    // The wide function growing past 8 parameters fails the check, though nothing new is over 4,
+    // and the fix leaves the record where it was.
+    writeFileSync(join(dir, "src/wide.ts"), params("wide", 9));
+    expect(await size()).toEqual([
+      "has 1 functions with over 8 parameters, over the 0 recorded: src/wide.ts:1",
+    ]);
+    if (fix?.in === "files") fix.apply(dir, here);
+    expect(read().codeHealth).toMatchObject({ params: { target: 4, over: { 4: 1 } } });
+  },
+);

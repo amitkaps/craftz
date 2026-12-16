@@ -460,33 +460,34 @@ export default defineConfig({
   expect(fixed).toContain("retries: 0");
 });
 
-test("a config writes out the format and lint the rules set, and the fix writes them in", () => {
-  const drift = (id: string, vite: string) =>
-    RULES.find((r) => r.id === id)?.check({
-      files: { "vite.config.ts": vite },
-      vitePlus: "1",
-    } as unknown as Repo)?.drift;
-  const fixed = (vite: string) => {
-    const dir = tmp("craftz-ruled-");
-    writeFileSync(join(dir, "vite.config.ts"), vite);
-    for (let i = 0; i < 2; i++) {
-      for (const id of ["tools-fmt", "tools-lint"]) {
-        const fix = RULES.find((r) => r.id === id)?.fix;
-        if (fix?.in === "files") fix.apply(dir, here);
-      }
+// What a format or lint rule finds in a config, and the config both their fixes write, run twice.
+const ruledDrift = (id: string, vite: string) =>
+  RULES.find((r) => r.id === id)?.check({
+    files: { "vite.config.ts": vite },
+    vitePlus: "1",
+  } as unknown as Repo)?.drift;
+const ruledFixed = (vite: string) => {
+  const dir = tmp("craftz-ruled-");
+  writeFileSync(join(dir, "vite.config.ts"), vite);
+  for (let i = 0; i < 2; i++) {
+    for (const id of ["tools-fmt", "tools-lint"]) {
+      const fix = RULES.find((r) => r.id === id)?.fix;
+      if (fix?.in === "files") fix.apply(dir, here);
     }
-    return readFileSync(join(dir, "vite.config.ts"), "utf8");
-  };
-  const LINT = RULED["lint"] as { rules: Record<string, unknown> };
-  const rules = written(LINT.rules);
-  const ruled = config(`fmt: { proseWrap: "never" },\n\n  lint: ${written(LINT)},`);
-  expect(drift("tools-fmt", ruled)).toEqual([]);
-  expect(drift("tools-lint", ruled)).toEqual([]);
+  }
+  return readFileSync(join(dir, "vite.config.ts"), "utf8");
+};
+const LINT = RULED["lint"] as { rules: Record<string, unknown> };
+const ruledConfig = config(`fmt: { proseWrap: "never" },\n\n  lint: ${written(LINT)},`);
+
+test("a config writes out the format and lint the rules set", () => {
+  expect(ruledDrift("tools-fmt", ruledConfig)).toEqual([]);
+  expect(ruledDrift("tools-lint", ruledConfig)).toEqual([]);
   // A config with only its plugins has neither.
-  expect(drift("tools-fmt", config("plugins: [sveltekit()],"))).toEqual([
+  expect(ruledDrift("tools-fmt", config("plugins: [sveltekit()],"))).toEqual([
     'fmt.proseWrap isn\'t "never"',
   ]);
-  expect(drift("tools-lint", config('lint: { plugins: ["typescript"] },'))).toEqual([
+  expect(ruledDrift("tools-lint", config('lint: { plugins: ["typescript"] },'))).toEqual([
     'lint.plugins is ["typescript"], not ["typescript", "unicorn", "import"]',
     'lint.categories.correctness isn\'t "error"',
     "lint.options.typeAware isn't true",
@@ -494,15 +495,26 @@ test("a config writes out the format and lint the rules set, and the fix writes 
     ...Object.entries(LINT.rules).map(([rule, it]) => `lint.rules.${rule} isn't ${written(it)}`),
   ]);
   // A repository adds the plugins its own lint rules need, and the rule asks only for its three.
-  const more = ruled.replace('"import"]', '"import", "react"]');
-  expect(drift("tools-lint", more)).toEqual([]);
-  const short = ruled.replace('["typescript", "unicorn", "import"]', '["react", "typescript"]');
-  expect(drift("tools-lint", short)).toEqual([
+  const more = ruledConfig.replace('"import"]', '"import", "react"]');
+  expect(ruledDrift("tools-lint", more)).toEqual([]);
+  const short = ruledConfig.replace(
+    '["typescript", "unicorn", "import"]',
+    '["react", "typescript"]',
+  );
+  expect(ruledDrift("tools-lint", short)).toEqual([
     'lint.plugins is ["react", "typescript"], not ["react", "typescript", "unicorn", "import"]',
   ]);
-  expect(fixed(short)).toContain('plugins: ["react", "typescript", "unicorn", "import"]');
+});
+
+test("the fix writes the format and lint in, and keeps what a config adds", () => {
+  const rules = written(LINT.rules);
+  const short = ruledConfig.replace(
+    '["typescript", "unicorn", "import"]',
+    '["react", "typescript"]',
+  );
+  expect(ruledFixed(short)).toContain('plugins: ["react", "typescript", "unicorn", "import"]');
   // A config with neither block gains both, after its last key.
-  expect(fixed(config("plugins: [sveltekit()],"))).toBe(
+  expect(ruledFixed(config("plugins: [sveltekit()],"))).toBe(
     config(
       `plugins: [sveltekit()],\n\n  fmt: { proseWrap: "never" },\n\n  lint: ${written(LINT)},`,
     ),
@@ -510,7 +522,9 @@ test("a config writes out the format and lint the rules set, and the fix writes 
   // A block of the config's own keeps its keys, and gains the rules' after them, or has them
   // replaced. Its plugins keep what it added.
   expect(
-    fixed(config('fmt: { ignorePatterns: generated },\n  lint: {\n    plugins: ["oxc"],\n  },')),
+    ruledFixed(
+      config('fmt: { ignorePatterns: generated },\n  lint: {\n    plugins: ["oxc"],\n  },'),
+    ),
   ).toBe(
     config(
       `fmt: { ignorePatterns: generated, proseWrap: "never" },\n  lint: {\n    plugins: ["oxc", "typescript", "unicorn", "import"],\n    categories: { correctness: "error" },\n    options: { typeAware: true, typeCheck: true },\n    rules: ${rules},\n  },`,
@@ -518,11 +532,11 @@ test("a config writes out the format and lint the rules set, and the fix writes 
   );
   // A rules block of the config's own gains each missing rule, its key quoted, since it isn't a
   // name.
-  const own = fixed(ruled.replace(rules, '{ "no-empty": "warn" }'));
+  const own = ruledFixed(ruledConfig.replace(rules, '{ "no-empty": "warn" }'));
   expect(own).toContain('"no-empty": "error", "no-case-declarations": "error"');
-  expect(drift("tools-lint", own)).toEqual([]);
+  expect(ruledDrift("tools-lint", own)).toEqual([]);
   // A block the config works out is left by hand.
-  expect(fixed(config("lint: shared,"))).toBe(
+  expect(ruledFixed(config("lint: shared,"))).toBe(
     config('lint: shared,\n\n  fmt: { proseWrap: "never" },'),
   );
 });
