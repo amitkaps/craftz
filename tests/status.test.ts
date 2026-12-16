@@ -6,7 +6,8 @@
  * Cloudflare is left to running it.
  */
 import { expect, test } from "vite-plus/test";
-import { buildIn, npmIn, releaseIn, runsIn, slowestIn, stepsIn, timingIn } from "../src/status.ts";
+import { buildIn, npmIn, releaseIn, runsIn } from "../src/status.ts";
+import { slowestIn, stepsIn, timingIn } from "../src/timing.ts";
 
 const run = (workflowName: string, status: string, conclusion: string, headSha = "abcdef123") => ({
   workflowName,

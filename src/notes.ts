@@ -11,7 +11,7 @@
  * can't be reached in a few seconds, there's no note.
  */
 import { CRAFTZ, type Pkg } from "./reference.ts";
-import type { Verified } from "./status.ts";
+import type { Verified } from "./timing.ts";
 
 /** npm's latest version of a package, or `undefined` when npm doesn't answer. */
 export type Latest = (name: string) => Promise<string | undefined>;
@@ -56,7 +56,7 @@ function later(a: string, b: string): boolean {
  * [the rules](../docs/rules.md#ci) say. The time is the `Verify` step of the latest CI run that
  * passed, a pull request's, since CI doesn't run on a push to `main`. It's a note, not a `✗`, since a slow `verify` isn't broken. It gives the
  * whole job's time beside it, since a developer waits on the job, and setup takes a third of it.
- * It names the step that ended last ([The slowest step](status.ts#the-slowest-step)), so a slow
+ * It names the step that ended last ([The slowest step](timing.ts#the-slowest-step)), so a slow
  * one is measured before anyone guesses at it.
  *
  * # A slow test:browser
