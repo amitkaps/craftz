@@ -24,6 +24,7 @@ import {
   setupTaking,
   taking,
 } from "./held.ts";
+import { parseDocument } from "yaml";
 import { pinWorkerd } from "./runtime.ts";
 import { writePkg } from "./rules/shared.ts";
 import { OWNER, graduated, isPrerelease, readPkg } from "./reference.ts";
@@ -73,8 +74,8 @@ export async function update(dir: string, log: string[], skip: string[]): Promis
  * its new reference. The others take those versions only once craftz is released.
  *
  * The reference is installed where it stands, as a project of its own, and moves its libraries and
- * tools as above. What the install writes there is removed, so only `package.json` changes, unless
- * a tool is taken, as [A bump](#a-bump) says.
+ * tools as above. What the install writes there is removed, so only `package.json` and the `vite`
+ * override in `pnpm-workspace.yaml` change, unless a tool is taken, as [A bump](#a-bump) says.
  *
  * Every tool is in its
  * `package.json`, cf too, so one update moves them all, within pnpm's one-day wait, and each
@@ -109,6 +110,20 @@ export async function updateReference(
  * `--take` names the ones to take, in the preview and again with `--push`, and each goes
  * everywhere the reference states it. Before, each was moved by hand, five edits in four files.
  */
+/** Points every `vite` at the build of Vite the installed `vite-plus` depends on, in pnpm's
+ *  settings, so the override moves with it. */
+function pinVite(dir: string): void {
+  const vitePlus = JSON.parse(
+    readFileSync(join(dir, "node_modules", "vite-plus", "package.json"), "utf8"),
+  ) as { dependencies?: Record<string, string> };
+  const vite = vitePlus.dependencies?.["vite"];
+  if (!vite) throw new Error("vite-plus depends on no vite, so pnpm's override can't name it");
+  const settings = join(dir, "pnpm-workspace.yaml");
+  const doc = parseDocument(readFileSync(settings, "utf8"));
+  doc.setIn(["overrides", "vite"], vite);
+  writeFileSync(settings, doc.toString());
+}
+
 async function moveReference(dir: string, log: string[], take: string[]): Promise<string[]> {
   await sh(dir, log, "pnpm", "install", "--ignore-scripts");
   // `@playwright/test` is held to the version whose Chromium the cloud image ships.
@@ -116,6 +131,7 @@ async function moveReference(dir: string, log: string[], take: string[]): Promis
   // cf moves with the rest, and the workerd it brings sets the Workers' date.
   const cf = readPkg(dir).devDependencies?.["cf"];
   if (cf) pinWorkerd(cf, join(dir, "..", "src", "workerd.json"));
+  pinVite(dir);
   const found = await newerTools(readPkg(dir));
   const taken = chosen(found, take);
   if (taken.length) takeTools(dir, taken);

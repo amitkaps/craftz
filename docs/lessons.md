@@ -184,6 +184,7 @@ What each tool does that its docs don't say.
 
 ### Vite+ and TypeScript
 
+- **A peer is matched by name, not by version.** #328 dropped the override that points `vite` at Vite+'s build, since that build's version, like 8.4.2000, falls in a plugin's `vite` range. But SvelteKit's peer asks for a package named `vite`, so pnpm installed Vite beside Vite+'s own in every SvelteKit repository. It ran a month unseen, while both used Rolldown 1.4.0. Vite 8.4.4 moved to Rolldown 1.5.0, and base's next fresh lockfile failed its build with `BUILTIN_PLUGIN_VERSION_MISMATCH`. Before removing a setting, check the lockfile for what it kept out. [`tools-workspace`](rules.md#tools-workspace) holds the override, and a test holds it to `vite-plus`.
 - **How Markdown wraps was left to each writer.** Turning on `proseWrap: "never"` waited on markz, since the reflow joined a `{@section}` line into the text beneath it. Before changing a formatter setting that reflows text, check what it joins.
 - **`vp check` is the whole check.** Type-aware lint with `typeCheck: true` reports compiler errors too, so there's no `tsc`, and `vp check --fix` writes the fixes.
 - **A framework needs steps around `vp check`.** SvelteKit's types and the Worker's come from `svelte-kit sync` first, and oxlint doesn't type-check `.svelte` files, so `svelte-check` runs after.

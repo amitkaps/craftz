@@ -23,3 +23,11 @@ minimumReleaseAgeExclude:
 allowBuilds:
   esbuild: true
   workerd: true
+
+# @prose
+# Every `vite` in the tree is the build of Vite that `vite-plus` depends on. A plugin's peer on
+# `vite`, like SvelteKit's, is matched by name, not by version. Without this, pnpm installs Vite
+# beside Vite+'s own, and a Vite that moves its Rolldown breaks the build. `pnpm bump` writes it
+# with `vite-plus`, and a test holds the two together.
+overrides:
+  vite: "npm:@voidzero-dev/vite-plus-core@8.4.2000"
