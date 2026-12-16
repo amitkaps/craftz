@@ -121,6 +121,8 @@ test("oxlint finds the places over each band, and a test file may be long", () =
     "src/wide.ts": params("wide", 5) + params("fits", 4) + params("wider", 9),
     "src/long.ts": long(301),
     "tests/long.test.ts": long(301),
+    // A helper in a `test/` folder is a test's too, as markz keeps its tests.
+    "test/harness/long.ts": long(301),
     "src/wide-imports.ts": lines(11, (i) => `import { v${i} } from "./m${i}.ts";`),
     "tests/wide-imports.test.ts": lines(11, (i) => `import { v${i} } from "./m${i}.ts";`),
     "fixtures/wide.ts": params("ignored", 6),
