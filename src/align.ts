@@ -7,7 +7,7 @@
  *
  * `pnpm bump` runs it on craftz alone, which moves the reference to the newest versions. That
  * comes before a release, and `pnpm align` after it, so a release carries the newest versions
- * and the others take them as soon as it's out. [A bump](#a-bump) says how one is previewed first.
+ * and the others take them as soon as it's out. [A bump](updates.ts#a-bump) says how one is previewed first.
  *
  * Each repository gets two things. Its settings outside the files, on GitHub and on its Worker,
  * are written directly and read back by [apply.ts](apply.ts), since there's no file to review. Its files
@@ -24,51 +24,24 @@
  * no settings written. Its clone keeps the changes, with `verify` run, so they can be read or
  * compared with another run, and its settings are read and listed where they've drifted.
  */
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
-import { staleActions } from "./actions.ts";
-import {
-  HELD_BY_HAND,
-  type Newer,
-  chosen,
-  heldLine,
-  newerTools,
-  setupTaking,
-  taking,
-} from "./held.ts";
-import { pinWorkerd } from "./runtime.ts";
-import { writePkg } from "./rules/shared.ts";
 import { checkSettings, writeSettings } from "./apply.ts";
 import { catchUp } from "./gone.ts";
-// `pnpm pr`'s merge of `main`, named apart from `gone`'s `catchUp`, which pulls a checkout.
-import { catchUp as mergeMain } from "./pr.ts";
-import { type Check, autoMerge, failedCheck } from "./github.ts";
 import { fixFiles } from "./rules.ts";
 import { heldIn } from "./rules/shared.ts";
-import {
-  CRAFTZ,
-  OWNER,
-  TOOLS,
-  capture,
-  ciOnLaptop,
-  graduated,
-  isPrerelease,
-  onMain,
-  readJson,
-  readPkg,
-} from "./reference.ts";
-import { leftByHand, moveLine, next, report, row, type Row, type Step } from "./report.ts";
+import { CRAFTZ, OWNER, TOOLS, capture, readPkg } from "./reference.ts";
+import { next, report, row, type Step } from "./report.ts";
+import { SELF, type State, findings, sh, versionsIn } from "./clone.ts";
+import { update, updateReference } from "./updates.ts";
+import { merge, open } from "./pulls.ts";
 import { repos } from "./survey.ts";
 import { keep, temporary } from "./temp.ts";
 import { type Run, upgrade } from "./upgrade.ts";
 import { workerIn } from "./worker.ts";
 import { cloudflareLogin, githubLogin } from "./settings.ts";
 import { parsed } from "./args.ts";
-
-const SELF = "craftz";
-const run = promisify(execFile);
 
 // What the script is asked for is read before anything else, since a run clones every repository
 // and opens pull requests. `bump` is this script with craftz as the one repository.
@@ -96,139 +69,6 @@ console.log(
   `align${candidate ? " --candidate" : ""}: ${targets.length} ${many}, to ${candidate ? "this checkout, packed" : "the latest craftz"}`,
 );
 
-type Pkg = {
-  private?: boolean;
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-};
-type Deps = Record<string, string>;
-
-const depsOf = (pkg: Pkg): Deps => ({ ...pkg.dependencies, ...pkg.devDependencies });
-
-// Runs a command in a clone, with its output kept in the repository's log.
-async function sh(dir: string, log: string[], cmd: string, ...args: string[]): Promise<string> {
-  log.push(`$ ${cmd} ${args.join(" ")}`);
-  try {
-    const { stdout, stderr } = await run(cmd, args, { cwd: dir, maxBuffer: 64 << 20 });
-    log.push(stdout, stderr);
-    return stdout;
-  } catch (error) {
-    const { stdout = "", stderr = "" } = error as { stdout?: string; stderr?: string };
-    log.push(stdout, stderr);
-    throw error;
-  }
-}
-
-/** @prose
- * # Updates
- *
- * A repository's own libraries, like zod or happy-dom, move to their newest release within the
- * major version they're on, which pnpm's one-day wait allows.
- *
- * A new major can change what the code has to do, so it's listed in the pull request rather than taken. Below 1.0, a minor counts as a
- * major, as npm's ranges treat it. Our own packages are taken at any version, since their numbers
- * only count releases, and what a release changes is in its notes.
- *
- * A pre-release is pinned by hand, as [`tools-beta`](../docs/rules.md#tools-beta) says, since its
- * tags don't say which build goes with which. Once npm's latest for it is a
- * release at its major or later, that's listed too.
- */
-function breaking(from: string, to: string): boolean {
-  const [a = 0, b = 0] = from.split(".").map(Number);
-  const [c = 0, d = 0] = to.split(".").map(Number);
-  return a !== c || (a === 0 && b !== d);
-}
-
-async function update(dir: string, log: string[], skip: string[]): Promise<string[]> {
-  let out: string;
-  try {
-    out = await sh(dir, log, "pnpm", "outdated", "--format", "json");
-  } catch (error) {
-    // pnpm outdated exits 1 when anything is outdated, with the list on stdout.
-    out = (error as { stdout?: string }).stdout ?? "{}";
-  }
-  const found = JSON.parse(out || "{}") as Record<string, { current: string; latest: string }>;
-  const minor: string[] = [];
-  const majors: string[] = [];
-  for (const [name, { current, latest }] of Object.entries(found)) {
-    // pnpm 12 lists the `devEngines` runtime and package manager as dev dependencies. Updating
-    // one rewrites a floor as an exact version, so they're left to `heldTools`, which lists them.
-    if (skip.includes(name) || HELD_BY_HAND.includes(name)) continue;
-    if (isPrerelease(current)) {
-      if (graduated(current, latest)) {
-        majors.push(`${name} ${latest}, a release of the beta ${current}`);
-      }
-      continue;
-    }
-    if (breaking(current, latest) && !name.startsWith(`@${OWNER}/`))
-      majors.push(`${name} ${latest}, from ${current}`);
-    else minor.push(name);
-  }
-  if (minor.length) await sh(dir, log, "pnpm", "update", "--latest", ...minor);
-  return majors;
-}
-
-/** @prose
- * # craftz itself
- *
- * The rules' versions are the reference's, in [reference/](../reference/README.md), so
- * `pnpm bump` moves them in craftz's own pull request, and craftz is fixed from source against
- * its new reference. The others take those versions only once craftz is released.
- *
- * The reference is installed where it stands, as a project of its own, and moves its libraries and
- * tools as above. What the install writes there is removed, so only `package.json` changes, unless
- * a tool is taken, as [A bump](#a-bump) says.
- *
- * Every tool is in its
- * `package.json`, cf too, so one update moves them all, within pnpm's one-day wait, and each
- * stays exact.
- *
- * The reference's workflows are read too, and each action with a later major is listed beside the
- * libraries' majors, as [Actions](actions.ts) says.
- */
-async function updateReference(dir: string, log: string[]): Promise<string[]> {
-  try {
-    return await moveReference(dir, log);
-  } finally {
-    rmSync(join(dir, "node_modules"), { recursive: true, force: true });
-    rmSync(join(dir, "pnpm-lock.yaml"), { force: true });
-  }
-}
-
-/** @prose
- * # A bump
- *
- * `pnpm bump` on its own is a preview, which moves the reference in a clone and pushes nothing.
- * `--push` runs it again and opens the pull request.
- *
- * A bump that pushed straight away merged a new Vite+ before anyone was asked about it. A preview
- * runs `verify` in its clone, so what it would take can be read before any of it is merged.
- *
- * pnpm and Node are listed under Left for review and never taken on their own.
- * `--take` names the ones to take, in the preview and again with `--push`, and each goes
- * everywhere the reference states it. Before, each was moved by hand, five edits in four files.
- */
-async function moveReference(dir: string, log: string[]): Promise<string[]> {
-  await sh(dir, log, "pnpm", "install", "--ignore-scripts");
-  // `@playwright/test` is held to the version whose Chromium the cloud image ships.
-  const majors = await update(dir, log, ["@playwright/test"]);
-  // cf moves with the rest, and the workerd it brings sets the Workers' date.
-  const cf = readPkg(dir).devDependencies?.["cf"];
-  if (cf) pinWorkerd(cf, join(dir, "..", "src", "workerd.json"));
-  const found = await newerTools(readPkg(dir));
-  const taken = chosen(found, take);
-  if (taken.length) takeTools(dir, taken);
-  const left = found.filter((it) => !taken.some((each) => each.name === it.name));
-  return [...majors, ...staleActions(dir), ...left.map(heldLine)];
-}
-
-// Each tool taken goes everywhere the reference states it, as [held.ts](held.ts#taking-one) says.
-function takeTools(dir: string, taken: Newer[]): void {
-  writePkg(dir, taking(readPkg(dir), taken));
-  const setup = join(dir, "cloud-setup.sh");
-  writeFileSync(setup, setupTaking(readFileSync(setup, "utf8"), taken));
-}
-
 /** @prose
  * # Another repository
  *
@@ -246,7 +86,7 @@ function takeTools(dir: string, taken: Newer[]): void {
 async function alignTo(dir: string, repo: string, log: string[], byHand: Run): Promise<string[]> {
   if (repo === SELF) {
     const std = join(dir, "reference");
-    const majors = await updateReference(std, log);
+    const majors = await updateReference(std, log, take);
     fixFiles(dir, std);
     await sh(dir, log, "pnpm", "install");
     return [...majors, ...(await update(dir, log, [...TOOLS, "vite-plus"]))];
@@ -273,62 +113,12 @@ async function alignTo(dir: string, repo: string, log: string[], byHand: Run): P
  * nested package moves within pnpm's one-day wait, as the tools do.
  *
  * The pull request lists every version that moved, read from `package.json` before and after, the
- * dependencies a fix removed, and the majors left for review. It's opened from a branch named `align`, which a later run updates
- * rather than opening a second one.
+ * dependencies a fix removed, and the majors left for review.
  *
  * The repositories clone and install side by side, but `verify` runs one at a time. markz's
  * timing tests failed when five ran at once, since they measured a busy machine, not the code.
  */
-type State = Row & {
-  dir: string;
-  log: string[];
-  before: Deps;
-  updates?: number;
-  superseded?: boolean;
-};
-
 const PACKAGE_FILES = ["package.json", "pnpm-lock.yaml", "reference/package.json"];
-
-// The versions a repository moves, and in craftz, the reference's too, which is what bump moves.
-function versionsIn(dir: string, repo: string): Deps {
-  const own = depsOf(readPkg(dir));
-  if (repo !== SELF) return own;
-  const reference = depsOf(readJson(join(dir, "reference", "package.json")) as Pkg);
-  return {
-    ...own,
-    ...Object.fromEntries(Object.entries(reference).map(([name, v]) => [`${name} (reference)`, v])),
-  };
-}
-
-// What a failed step leaves by hand, read from its output by `leftByHand`, with oxlint's JSON when
-// it ran the lint, or the step's first line when it printed none.
-async function findings(error: unknown, dir: string): Promise<string[]> {
-  const {
-    stdout = "",
-    stderr = "",
-    message = "",
-  } = error as {
-    stdout?: string;
-    stderr?: string;
-    message?: string;
-  };
-  const output = `${stdout}\n${stderr}`;
-  const ranLint = /^Found \d+ errors?/m.test(output);
-  const lint = ranLint ? await lintJson(dir) : "";
-  const found = leftByHand(output, lint);
-  return found.length ? found : [message.split("\n")[0] ?? ""];
-}
-
-// The lint again, in the format that names each error's rule and line. It exits 1 on an error, and
-// its output is what's wanted then.
-const lintJson = (dir: string): Promise<string> =>
-  run("pnpm", ["exec", "vp", "lint", "--format", "json"], { cwd: dir, maxBuffer: 64 << 20 }).then(
-    ({ stdout }) => stdout,
-    (error: unknown) =>
-      typeof error === "object" && error && "stdout" in error && typeof error.stdout === "string"
-        ? error.stdout
-        : "",
-  );
 
 /** @prose
  * # A candidate
@@ -364,12 +154,13 @@ const seconds = (since: number): string => `${Math.round((Date.now() - since) / 
 
 // One step for every repository given, side by side unless `serial`. A repository that fails it
 // gets `✗`, and drops out of the steps after it.
+// A step's name as it prints, the report's column it fills, and whether it runs one at a time.
+type Phase = { label: string; step?: Step; serial?: boolean };
+
 async function phase(
-  label: string,
-  step: Step | undefined,
+  { label, step, serial = false }: Phase,
   going: State[],
   task: (state: State) => Promise<void>,
-  serial = false,
 ): Promise<void> {
   if (!going.length) return;
   const began = Date.now();
@@ -412,11 +203,11 @@ const byHand =
       }
     });
 
-await phase("cloning", "clone", going(), async ({ dir, log, repo }) => {
+await phase({ label: "cloning", step: "clone" }, going(), async ({ dir, log, repo }) => {
   await sh(work, log, "gh", "repo", "clone", `${OWNER}/${repo}`, dir, "--", "--quiet");
 });
 
-await phase("upgrading", "upgrade", going(), async (state) => {
+await phase({ label: "upgrading", step: "upgrade" }, going(), async (state) => {
   state.before = versionsIn(state.dir, state.repo);
   state.review = await alignTo(state.dir, state.repo, state.log, byHand(state));
   const settings = join(state.dir, "pnpm-workspace.yaml");
@@ -427,7 +218,7 @@ await phase("upgrading", "upgrade", going(), async (state) => {
   }
 });
 
-await phase("installing", "install", going(), async (state) => {
+await phase({ label: "installing", step: "install" }, going(), async (state) => {
   const { dir, log, repo } = state;
   rmSync(join(dir, "pnpm-lock.yaml"), { force: true });
   rmSync(join(dir, "node_modules"), { recursive: true, force: true });
@@ -456,19 +247,13 @@ await phase("installing", "install", going(), async (state) => {
   await sh(dir, log, "git", "add", "-A");
 });
 
-await phase(
-  "verifying",
-  "verify",
-  going(),
-  async (state) => {
-    await byHand(state)("pnpm", "run", "verify");
-    if (!state.byHand.length) return;
-    writeFileSync(join(work, `${state.repo}.log`), state.log.join("\n"));
-    state.status = "left by hand";
-    state.cells.verify = "✗";
-  },
-  true,
-);
+await phase({ label: "verifying", step: "verify", serial: true }, going(), async (state) => {
+  await byHand(state)("pnpm", "run", "verify");
+  if (!state.byHand.length) return;
+  writeFileSync(join(work, `${state.repo}.log`), state.log.join("\n"));
+  state.status = "left by hand";
+  state.cells.verify = "✗";
+});
 
 /** @prose
  * # The trial
@@ -505,47 +290,7 @@ async function tryTrial(): Promise<{ ok: boolean; line: string }> {
   }
 }
 
-if (!local) await phase("opening", undefined, going(), open);
-
-async function open(state: State): Promise<void> {
-  const { dir, log } = state;
-  const pkg = readPkg(dir);
-  const body = [
-    "Brings this repository in line with craftz's rules, from `pnpm align`.",
-    "",
-    ...[...state.moved.map(moveLine), ...state.files].map((line) => `- ${line}`),
-    ...(state.review.length
-      ? ["", "Left for review:", "", ...state.review.map((line) => `- ${line}`)]
-      : []),
-    "",
-    "`verify` passed on this branch before it was pushed.",
-  ].join("\n");
-  await sh(dir, log, "git", "checkout", "-b", "align");
-  await sh(dir, log, "git", "add", "-A");
-  await sh(dir, log, "git", "commit", "-m", "Align with craftz", "--quiet");
-  await sh(dir, log, "git", "push", "--force", "-u", "origin", "align", "--quiet");
-  let url: string;
-  try {
-    const label = pkg.private ? [] : ["--label", "internal"];
-    url = await sh(
-      dir,
-      log,
-      "gh",
-      "pr",
-      "create",
-      "--title",
-      "Align with craftz",
-      "--body",
-      body,
-      ...label,
-    );
-  } catch {
-    url = await sh(dir, log, "gh", "pr", "view", "align", "--json", "url", "-q", ".url");
-    await sh(dir, log, "gh", "pr", "edit", "align", "--body", body);
-  }
-  state.pr = url.trim();
-  autoMerge(Number(state.pr.split("/").pop()), { cwd: dir });
-}
+if (!local) await phase({ label: "opening" }, going(), open);
 
 /** @prose
  * # Settings
@@ -570,7 +315,7 @@ async function settings(repo: string): Promise<string[]> {
 }
 
 const settled = states.filter((state) => !state.status || state.status === "in line");
-await phase("settings", undefined, settled, async (state) => {
+await phase({ label: "settings" }, settled, async (state) => {
   state.settings = await settings(state.repo);
 });
 for (const state of states) state.status ??= "verified";
@@ -580,108 +325,8 @@ if (trial) console.log(`\n${trial.line}`);
 let failed = states.some((state) => state.status !== "verified" && state.status !== "in line");
 failed ||= trial?.ok === false;
 
-/** @prose
- * # Waiting for the merges
- *
- * A run ends when its pull requests have merged, so `main` holds what its report says. Each
- * prints a dot as it merges, and one that doesn't is listed after.
- *
- * It asks GitHub every ten seconds, as `pnpm pr --wait` does. A check counts by its latest run,
- * since adding a label starts a new run that cancels the old one. One that's ready is merged, as
- * `pnpm pr --wait` does. One that falls behind `main` merges it in its clone and runs `fix` before
- * the push, as `pnpm pr` does, since a merge on GitHub runs no fix. The report after says so, since
- * that update's CI is the wait that's left. A pull request that fails or closes is reported and not waited for.
- *
- * One that conflicts with `main` is never merged, so it isn't waited for either. When `main`
- * already installs the craftz it moves to, another pull request moved the repository while the
- * run did, like one opened by hand. Its own is closed then, and the report says so rather than
- * counting a failure. Any other conflict fails the repository, to be read by hand.
- */
-// The craftz that `main` installs, read from GitHub, since the clone is from before the run. A
-// `main` that can't be read installs none.
-function craftzOnMain(repo: string): string | undefined {
-  try {
-    return depsOf(JSON.parse(onMain(repo, "package.json").text) as Pkg)[CRAFTZ];
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Merges `main` into the branch in its clone, with `pnpm pr`'s step, and runs `fix` before pushing,
- * as `pnpm pr` does. A merge on GitHub runs no fix, so a record that `main` lowered meanwhile, like
- * code health's, failed CI. A conflict leaves the branch as it was, for GitHub to report as one.
- */
-async function updateAlign(state: State, url: string): Promise<void> {
-  const { dir, log } = state;
-  const caught = mergeMain(dir);
-  if ("conflicts" in caught) {
-    await sh(dir, log, "git", "merge", "--abort");
-    throw new Error(`${caught.from} conflicts in ${caught.conflicts.join(", ")}`);
-  }
-  await sh(dir, log, "pnpm", "install");
-  // What fix leaves for a hand is CI's to report, so the branch moves either way.
-  await sh(dir, log, "pnpm", "run", "fix").catch(() => undefined);
-  await sh(dir, log, "git", "add", "-A");
-  if ((await sh(dir, log, "git", "status", "--porcelain")).trim())
-    await sh(dir, log, "git", "commit", "--quiet", "-m", "Run fix on main's changes");
-  // Outside a package, `verify` is CI, so it runs again on what merged in before it's pushed.
-  if (ciOnLaptop(readPkg(dir))) await sh(dir, log, "pnpm", "run", "verify");
-  // A pull request that merged meanwhile would have its branch pushed again, so it's asked first.
-  const { stdout } = await run("gh", ["pr", "view", url, "--json", "state", "-q", ".state"]);
-  if (stdout.trim() !== "OPEN") return;
-  await sh(dir, log, "git", "push", "--quiet", "origin", "align");
-}
-
-async function merge(state: State): Promise<string | undefined> {
-  const url = state.pr ?? "";
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 10_000));
-    const { stdout } = await run("gh", [
-      "pr",
-      "view",
-      url,
-      "--json",
-      "state,mergeStateStatus,statusCheckRollup",
-    ]);
-    const pr = JSON.parse(stdout) as {
-      state: string;
-      mergeStateStatus: string;
-      statusCheckRollup: Check[];
-    };
-    if (pr.state === "MERGED") return undefined;
-    if (pr.state === "CLOSED") return `${url} was closed without merging`;
-    if (pr.mergeStateStatus === "BEHIND") {
-      // A pull request that's merging reads as behind its own merge for a moment, so a failed update
-      // only means asking again.
-      await updateAlign(state, url).then(
-        () => (state.updates = (state.updates ?? 0) + 1),
-        () => undefined,
-      );
-      continue;
-    }
-    if (pr.mergeStateStatus === "DIRTY") {
-      const want = state.moved.find((move) => move.name === CRAFTZ)?.to;
-      if (!want || craftzOnMain(state.repo) !== want) {
-        return `${url} conflicts with main`;
-      }
-      const comment = `main already installs craftz ${want}, from another pull request.`;
-      await run("gh", ["pr", "close", url, "--delete-branch", "--comment", comment]);
-      state.superseded = true;
-      return undefined;
-    }
-    if (pr.mergeStateStatus === "CLEAN") {
-      // As in `pnpm pr --wait`, it merges a pull request that's ready rather than wait on auto-merge.
-      await run("gh", ["pr", "merge", url, "--squash"]).catch(() => undefined);
-      continue;
-    }
-    const bad = failedCheck(pr.statusCheckRollup);
-    if (bad) return `${bad.name ?? "a check"} failed on ${url}`;
-  }
-}
-
 const opened = states.filter((state) => state.pr);
-await phase("merging", undefined, opened, async (state) => {
+await phase({ label: "merging" }, opened, async (state) => {
   const problem = await merge(state);
   if (problem) throw new Error(problem);
 });
