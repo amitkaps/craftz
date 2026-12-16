@@ -2,15 +2,27 @@
  * # Code health
  *
  * How much of a repository's code is past a target for how easy it is to read and change. Oxlint's
- * own rules count it, by complexity, nesting, parameters, the lines of code in a function or a
- * file, and the imports that close a cycle. [`tools-code-health`](../docs/rules.md#tools-code-health) holds each count to the one
- * [`craftz.config.ts`](departures.ts) records, which only goes down.
+ * own rules count it, by the size of each function and file, the modules a file imports, and the
+ * imports that close a cycle. [`tools-code-health`](../docs/rules.md#tools-code-health) holds each
+ * count to the one [`craftz.config.ts`](departures.ts) records, which only goes down.
  *
  * Package size and speed are measures of their own. A lint rule at the target would fail every
  * place past it today, and each would need a disable comment, which hides it. A count lets the
  * places stay while it stops new ones, and `craftz fix` lowers the record as they go. It runs the
  * oxlint Vite+ installs, without types, once, and reads each place's size from its message. A
  * cycle has no size, so each import in one counts once, and the run takes about twice as long.
+ */
+
+/** @prose
+ * # What isn't measured
+ *
+ * A measure is a size, past which a place may stay while new ones can't. So a ban, like unused
+ * variables or `any`, is a lint rule, since a count of it would allow what lint forbids.
+ *
+ * `max-statements` is left out as a second size for a function beside `functionLoc`, and
+ * `max-nested-callbacks` since it found nothing in four repositories. Coverage, mutation scores
+ * and vulnerabilities aren't code health. A percentage hides where a place grew, and an advisory
+ * would fail a change that didn't cause it.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -28,6 +40,8 @@ type Measured = {
   words: (band: number) => string;
   // Whether a test file counts. A long test file costs less than a long source file.
   tests: boolean;
+  // The plugin whose rule it is, where it isn't oxlint's own.
+  plugin?: string;
 };
 
 /** A measure of each place's size, past its target and each doubling of it. */
@@ -103,6 +117,17 @@ export const MEASURES: Measure[] = [
     says: { message: "File has too many lines ({value}).", help: "Maximum allowed is {max}." },
   },
   {
+    name: "fileImports",
+    sized: true,
+    rule: "max-dependencies",
+    plugin: "import",
+    target: 10,
+    words: (band) => `source files importing over ${band} modules`,
+    // A test reaches what it tests and its fixtures, so a wide one costs less than a wide module.
+    tests: false,
+    says: { message: "File has too many dependencies ({value}). Maximum allowed is {max}." },
+  },
+  {
     name: "cycleImports",
     sized: false,
     rule: "no-cycle",
@@ -117,18 +142,17 @@ export const MEASURES: Measure[] = [
 ];
 
 // The rule's name and settings, as oxlint's config takes them.
-const configured = (measure: Measure): [string, unknown[]] =>
-  measure.sized
-    ? [
-        measure.rule,
-        [
-          "error",
-          measure.rule.startsWith("max-lines")
-            ? { max: measure.target, ...CODE }
-            : { max: measure.target },
-        ],
-      ]
-    : [`${measure.plugin}/${measure.rule}`, ["error", measure.options]];
+const configured = (measure: Measure): [string, unknown[]] => [
+  measure.plugin ? `${measure.plugin}/${measure.rule}` : measure.rule,
+  [
+    "error",
+    !measure.sized
+      ? measure.options
+      : measure.rule.startsWith("max-lines")
+        ? { max: measure.target, ...CODE }
+        : { max: measure.target },
+  ],
+];
 
 /** @prose
  * # Bands
@@ -263,7 +287,7 @@ function sizeOf(
 // Each place oxlint finds past a measure's target, with its size.
 function linted({ bin, dir, ignore }: Linter): Found[] {
   const config = {
-    plugins: [...new Set(MEASURES.flatMap((it) => (it.sized ? [] : [it.plugin])))],
+    plugins: [...new Set(MEASURES.flatMap((it) => (it.plugin ? [it.plugin] : [])))],
     // Oxlint runs its correctness rules unless told not to, and only the measures are read.
     categories: { correctness: "off" },
     rules: Object.fromEntries(MEASURES.map(configured)),

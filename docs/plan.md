@@ -8,6 +8,7 @@ This is a package's plan, of what craftz itself does next. Each repository moves
 
 - [ ] **Run `fix` when `pnpm pr --wait` updates a branch**, as align does, since an update on GitHub runs none and a record `main` lowered fails CI. The checkout may hold the next change, so it merges in a worktree of its own.
 - [ ] **Add `no-unsafe-type-assertion` to [`tools-lint`](rules.md#tools-lint).** A private application holds it, and it flags 175 places in craftz, 55 in markz and 15 in prose. Each is a cast of data read from JSON, a file or GitHub, which a parse where it comes in replaces. `api` and `readJson` return `unknown` now, so each cast is at its call.
+- [ ] **Count a `test/` folder as tests in [health.ts](../src/health.ts).** Only `tests/` counts now, so markz's `test/harness/examples.ts` counts as source for `fileLoc` and `fileImports`, and its record holds files that aren't source.
 
 The next step after that comes from [Later](#later), or from what the repositories need.
 
@@ -42,6 +43,8 @@ The next step after that comes from [Later](#later), or from what the repositori
 - [`scripts-sveltekit`](rules.md#scripts-sveltekit) pins `rootDirs` through SvelteKit's deprecated `typescript.config`, since every task writes the one shared `node_modules/$app/tsconfig.json` ([sveltejs/kit#17681](https://github.com/sveltejs/kit/issues/17681)). [#17683](https://github.com/sveltejs/kit/pull/17683) would make the write atomic, which stops a torn read, but tasks would still write different contents. So the pin stays until SvelteKit stops sharing the file, or removes the option it uses. `pnpm bump` is when to look.
 - [`tools-svelte-check`](rules.md#tools-svelte-check) sets `TSRS_LINT_RUN_EXTERNAL_CODE` in each SvelteKit `vite.config.ts`, since `vp check` has no setting that lets the lint run a content mapper ([vite-plus#3476](https://github.com/voidzero-dev/vite-plus/issues/3476)). It waits on oxlint's design, in [oxc's discussion #29142](https://github.com/oxc-project/oxc/discussions/29142). Once Vite+ ships a setting, the rule asks for it and the fix removes the variable. `pnpm bump` is when to look.
 - A module that the rest of the code reaches only through its entry file, as a private application's own lint rules hold, could be a rule. Each repository would name its module folders in `craftz.config.ts`. It waits for a second repository with module folders, since craftz, markz, prose and pagez keep their source in one or two.
+- Code health could count disable comments and `@ts-` comments, since each hides a place past a target. Oxlint has no rule that counts them, so it waits on reading comments with oxc's parser.
+- Unused files, exports and dependencies, and duplicated code, each need a tool beside oxlint, like knip or jscpd. Each waits on a trial of its install size and its time in `verify`.
 - A size budget for packages a browser loads, measured as markz's `pnpm size` does: bundled, minified and gzipped. It waits for a second package that needs one, since a Node tool like craftz pays for its install, not its bundle. Speed stays each package's own, since what it times differs.
 
 ## Open questions
