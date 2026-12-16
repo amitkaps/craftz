@@ -28,7 +28,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, inject, test } from "vite-plus/test";
 import { parsed } from "../src/args.ts";
-import { type Start, asked, stillToDo, write } from "../src/new.ts";
+import { asked, stillToDo } from "../src/new.ts";
+import { type Start, write } from "../src/starter.ts";
 import { here, root } from "../src/reference.ts";
 import { checkFolder } from "../src/survey.ts";
 import { usePacked } from "./packed.ts";
@@ -50,7 +51,7 @@ const shapes: [string, Start][] = [
 // Writes a shape the way `new` does, into a folder of its own.
 async function started(start: Start): Promise<string> {
   const dir = join(tmp("craftz-new-"), "example");
-  await write(dir, "example", start, "An example, from craftz's test.");
+  await write(dir, { name: "example", description: "An example, from craftz's test.", start });
   return dir;
 }
 

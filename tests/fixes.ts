@@ -13,7 +13,7 @@
 import { tmp } from "./temp.ts";
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type Start, write } from "../src/new.ts";
+import { type Start, write } from "../src/starter.ts";
 import { here } from "../src/reference.ts";
 import { fixFiles, RULES } from "../src/rules.ts";
 import { checkFolder } from "../src/survey.ts";
@@ -59,7 +59,11 @@ const json = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Record<
 export async function holdFixes(shape: Start): Promise<string[]> {
   {
     const base = join(tmp("craftz-fixes-"), "example");
-    await write(base, "example", shape, "An example, from craftz's test.");
+    await write(base, {
+      name: "example",
+      description: "An example, from craftz's test.",
+      start: shape,
+    });
     const started = await drift(base);
     if (started.length) return started.map(([rule, text]) => `new: ${rule}: ${text}`);
 

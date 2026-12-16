@@ -21,7 +21,7 @@ import { here } from "../src/reference.ts";
 import { join } from "node:path";
 import { beforeAll, expect, inject, test } from "vite-plus/test";
 import { departuresAt, departuresText } from "../src/departures.ts";
-import { write } from "../src/new.ts";
+import { write } from "../src/starter.ts";
 import { commands } from "../src/stated.ts";
 import { type Command, type Script, SCRIPTS, reading } from "../src/args.ts";
 import { usePacked } from "./packed.ts";
@@ -40,12 +40,11 @@ const craftz = (...args: string[]) =>
   spawnSync(join(dir, "node_modules/.bin/craftz"), args, { cwd: dir, encoding: "utf8", env });
 
 beforeAll(async () => {
-  await write(
-    dir,
-    "example",
-    { package: true, site: false, private: false, internal: false },
-    "An example, from craftz's test.",
-  );
+  await write(dir, {
+    name: "example",
+    description: "An example, from craftz's test.",
+    start: { package: true, site: false, private: false, internal: false },
+  });
   const restore = usePacked(dir, inject("tarball"));
   execFileSync("pnpm", ["install"], { cwd: dir, stdio: "pipe" });
   restore();
