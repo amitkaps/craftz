@@ -9,6 +9,7 @@ import { tmp } from "./temp.ts";
 import { expect, test } from "vite-plus/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse } from "yaml";
 import { BROWSERS } from "../src/browsers.ts";
 import { COMPATIBILITY_DATE } from "../src/runtime.ts";
 import { valueAt } from "../src/config.ts";
@@ -170,6 +171,17 @@ test("the reference's tsrs is the one Vite+ depends on", () => {
   ) as { dependencies: Record<string, string> };
   expect(VERSIONS["vite-plus"]).toBe(standard.devDependencies?.["vite-plus"]);
   expect(`=${VERSIONS["tsrs"]}`).toBe(vite.dependencies["tsrs"]);
+});
+
+// A plugin's peer on `vite` is matched by name, so pnpm would install Vite beside Vite+'s own.
+test("pnpm's settings point every vite at the one Vite+ depends on", () => {
+  const vitePlus = JSON.parse(
+    readFileSync(new URL("../node_modules/vite-plus/package.json", import.meta.url), "utf8"),
+  ) as { dependencies: Record<string, string> };
+  const settings = parse(
+    readFileSync(new URL("../reference/pnpm-workspace.yaml", import.meta.url), "utf8"),
+  ) as { overrides?: Record<string, string> };
+  expect(settings.overrides?.["vite"]).toBe(vitePlus.dependencies["vite"]);
 });
 
 test("no repository installs typescript, and the fix removes each build of it", () => {

@@ -14,6 +14,7 @@ import { tmp } from "./temp.ts";
 import { execFileSync } from "node:child_process";
 import { cpSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseDocument } from "yaml";
 
 declare module "vite-plus/test" {
   interface ProvidedContext {
@@ -55,8 +56,10 @@ export default function setup({ provide }: { provide: (key: "tarball", value: st
 export function usePacked(dir: string, tarball: string): () => void {
   const settings = join(dir, "pnpm-workspace.yaml");
   const text = readFileSync(settings, "utf8");
-  const override = `  "@amitkaps/craftz": "file:${tarball}"`;
-  writeFileSync(settings, `${text}\noverrides:\n${override}\n`);
+  // Added beside the settings' own overrides, like Vite+'s, as pnpm reads one `overrides` map.
+  const doc = parseDocument(text);
+  doc.setIn(["overrides", "@amitkaps/craftz"], `file:${tarball}`);
+  writeFileSync(settings, doc.toString());
   return () => {
     writeFileSync(settings, text);
     // pnpm records the settings it installed with, and a `pnpm run` in a Vite+ task installs again
@@ -66,7 +69,7 @@ export function usePacked(dir: string, tarball: string): () => void {
       settings: { overrides?: Record<string, string> };
     };
     delete recorded.settings.overrides?.["@amitkaps/craftz"];
-    // The settings had no overrides, so the record has none either.
+    // Settings with no overrides of their own leave none in the record either.
     if (!Object.keys(recorded.settings.overrides ?? {}).length) delete recorded.settings.overrides;
     writeFileSync(state, JSON.stringify(recorded, null, 2));
   };
