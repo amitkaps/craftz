@@ -176,9 +176,10 @@ export type Bands = Record<number, string[]>;
  *  of each is the first with none. */
 export type Places = Record<string, Bands>;
 
-// A test file, by where it is or what it's named.
+// A test file, by where it is or what it's named. A repository keeps its tests in `tests/` or
+// `test/`, as markz does, and a helper there is a test's.
 const isTest = (file: string): boolean =>
-  file.split("/")[0] === "tests" || /\.(test|spec)\.[cm]?[jt]sx?$/.test(file);
+  ["tests", "test"].includes(file.split("/")[0] ?? "") || /\.(test|spec)\.[cm]?[jt]sx?$/.test(file);
 
 // The oxlint that the folder's own Vite+ runs, or undefined where Vite+ isn't installed. pnpm links
 // a dependency into the folder's own `node_modules`, so that's where it's looked for. Node's

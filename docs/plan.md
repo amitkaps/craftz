@@ -8,7 +8,6 @@ This is a package's plan, of what craftz itself does next. Each repository moves
 
 - [ ] **Run `fix` when `pnpm pr --wait` updates a branch**, as align does, since an update on GitHub runs none and a record `main` lowered fails CI. The checkout may hold the next change, so it merges in a worktree of its own.
 - [ ] **Add `no-unsafe-type-assertion` to [`tools-lint`](rules.md#tools-lint).** A private application holds it, and it flags 175 places in craftz, 55 in markz and 15 in prose. Each is a cast of data read from JSON, a file or GitHub, which a parse where it comes in replaces. `api` and `readJson` return `unknown` now, so each cast is at its call.
-- [ ] **Count a `test/` folder as tests in [health.ts](../src/health.ts).** Only `tests/` counts now, so markz's `test/harness/examples.ts` counts as source for `fileLoc` and `fileImports`, and its record holds files that aren't source.
 
 The next step after that comes from [Later](#later), or from what the repositories need.
 
