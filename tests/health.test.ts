@@ -73,6 +73,16 @@ test("each measure's grammar reads oxlint's message for every way to write a fun
       `${"  if (a) {\n".repeat(5)}  return a;\n${"  }\n".repeat(5)}  return 0;`,
     ),
     "src/fileLoc.ts": long(1201),
+    // 21 modules, each way a binding imports one. A file is one place, so it counts once.
+    "src/fileImports.ts": lines(
+      21,
+      (i) =>
+        [
+          `import { v${i} } from "./m${i}.ts";`,
+          `import type { T${i} } from "./m${i}.ts";`,
+          `import * as n${i} from "./m${i}.ts";`,
+        ][i % 3]!,
+    ),
   });
   const places = placesIn(dir);
   if (typeof places !== "object") throw new Error(`no places: ${places}`);
@@ -83,6 +93,7 @@ test("each measure's grammar reads oxlint's message for every way to write a fun
   expect([at("functionLoc", 100), at("functionLoc", 200)]).toEqual([FORMS, 0]);
   expect([at("depth", 4), at("depth", 8)]).toEqual([FORMS, 0]);
   expect([at("fileLoc", 1200), at("fileLoc", 2400)]).toEqual([1, 0]);
+  expect([at("fileImports", 20), at("fileImports", 40)]).toEqual([1, 0]);
 });
 
 // Oxlint's own default leaves out an import of types alone, which binds a module to its maker as
@@ -110,6 +121,8 @@ test("oxlint finds the places over each band, and a test file may be long", () =
     "src/wide.ts": params("wide", 5) + params("fits", 4) + params("wider", 9),
     "src/long.ts": long(301),
     "tests/long.test.ts": long(301),
+    "src/wide-imports.ts": lines(11, (i) => `import { v${i} } from "./m${i}.ts";`),
+    "tests/wide-imports.test.ts": lines(11, (i) => `import { v${i} } from "./m${i}.ts";`),
     "fixtures/wide.ts": params("ignored", 6),
     "vite.config.ts": 'export default { lint: { ignorePatterns: ["fixtures/**"] } };\n',
   });
@@ -122,6 +135,7 @@ test("oxlint finds the places over each band, and a test file may be long", () =
     16: [],
   });
   expect(places["fileLoc"]).toEqual({ 300: ["src/long.ts:301"], 600: [] });
+  expect(places["fileImports"]).toEqual({ 10: ["src/wide-imports.ts:11"], 20: [] });
   expect(places["complexity"]).toEqual({ 20: [] });
   // A folder with no code has nothing over a target.
   const empty = placesIn(repository({}));

@@ -11,5 +11,6 @@ export default {
     params: { target: 4, over: { 4: 4 } },
     fileLoc: { target: 300, over: { 300: 7 } },
     cycleImports: { target: 0, over: { 0: 0 } },
+    fileImports: { target: 10, over: { 10: 4, 20: 2 } },
   },
 };
