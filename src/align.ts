@@ -29,7 +29,6 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { checkSettings, writeSettings } from "./apply.ts";
 import { catchUp } from "./gone.ts";
-import { fixFiles } from "./rules.ts";
 import { heldIn } from "./rules/shared.ts";
 import { CRAFTZ, OWNER, TOOLS, capture, readPkg } from "./reference.ts";
 import { next, report, row, type Step } from "./report.ts";
@@ -87,8 +86,10 @@ async function alignTo(dir: string, repo: string, log: string[], byHand: Run): P
   if (repo === SELF) {
     const std = join(dir, "reference");
     const majors = await updateReference(std, log, take);
-    fixFiles(dir, std);
     await sh(dir, log, "pnpm", "install");
+    // In a process of its own, since the Workers' date is read as craftz loads, before the bump
+    // moves `workerd.json`, and a fix run here would write the old one.
+    await byHand("node", "src/cli.ts", "fix");
     return [...majors, ...(await update(dir, log, [...TOOLS, "vite-plus"]))];
   }
   await sh(dir, log, "pnpm", "install");
