@@ -110,9 +110,10 @@ export async function updateReference(
  * `--take` names the ones to take, in the preview and again with `--push`, and each goes
  * everywhere the reference states it. Before, each was moved by hand, five edits in four files.
  */
-/** Points every `vite` at the build of Vite the installed `vite-plus` depends on, in pnpm's
- *  settings, so the override moves with it. */
-function pinVite(dir: string): void {
+/** Moves what the installed `vite-plus` chooses with it: pnpm's override points every `vite` at
+ *  its build of Vite, and `tsrs` is the build it type-checks with, which `svelte-check` loads.
+ *  `tsrs` is a pre-release, which `update` leaves, so only this moves it. */
+function pinViteBuilds(dir: string): void {
   const vitePlus = JSON.parse(
     readFileSync(join(dir, "node_modules", "vite-plus", "package.json"), "utf8"),
   ) as { dependencies?: Record<string, string> };
@@ -122,6 +123,13 @@ function pinVite(dir: string): void {
   const doc = parseDocument(readFileSync(settings, "utf8"));
   doc.setIn(["overrides", "vite"], vite);
   writeFileSync(settings, doc.toString());
+  // Vite+ pins its tsrs as `=<version>`, and anything else is a range no build can be read from.
+  const tsrs = /^=(\S+)$/.exec(vitePlus.dependencies?.["tsrs"] ?? "")?.[1];
+  if (!tsrs) throw new Error("vite-plus pins no exact tsrs, so the reference's can't follow it");
+  const pkg = readPkg(dir);
+  if (!pkg.devDependencies?.["tsrs"]) throw new Error("the reference has no tsrs to move");
+  pkg.devDependencies["tsrs"] = tsrs;
+  writePkg(dir, pkg);
 }
 
 async function moveReference(dir: string, log: string[], take: string[]): Promise<string[]> {
@@ -131,7 +139,7 @@ async function moveReference(dir: string, log: string[], take: string[]): Promis
   // cf moves with the rest, and the workerd it brings sets the Workers' date.
   const cf = readPkg(dir).devDependencies?.["cf"];
   if (cf) pinWorkerd(cf, join(dir, "..", "src", "workerd.json"));
-  pinVite(dir);
+  pinViteBuilds(dir);
   const found = await newerTools(readPkg(dir));
   const taken = chosen(found, take);
   if (taken.length) takeTools(dir, taken);
