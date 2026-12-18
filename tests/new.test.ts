@@ -91,8 +91,8 @@ for (const [what, start] of verified) {
     const git = (...args: string[]) => promisify(execFile)("git", args, { cwd: dir, env });
     await git("add", "-A");
     await git("commit", "-q", "-m", "Start");
-    // This is `verify`, run inside craftz's own cached `tested`, as a new repository runs it.
-    await expect(run("exec", "vp", "run", "--log", "grouped", "all")).resolves.toBeTruthy();
+    // The new repository's own `verify`, run inside craftz's own cached `tested`.
+    await expect(run("run", "verify")).resolves.toBeTruthy();
   });
 }
 
