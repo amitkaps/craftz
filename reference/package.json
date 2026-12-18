@@ -9,7 +9,7 @@
     "check": "vp check --continue-on-error && pnpm prose check && pnpm craftz check",
     "fix": "vp check --fix",
     "test": "vp test --run",
-    "verify": "vp run --log grouped all",
+    "verify": "vp run --no-bail --log grouped all",
     "ship": "craftz deploy .prose",
     "prose": "prose",
     "outline": "prose outline",
