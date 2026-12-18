@@ -72,6 +72,10 @@ export const allFor = (pkg: Pkg): string[] =>
 export const CHAINED = ["pnpm check", "pnpm test", "pnpm build", "pnpm site"];
 export const DROPPED = ["pnpm prose check", "pnpm prose outline", "pnpm craftz check"];
 
+// `verify` as craftz 0.42 and before wrote it, which stopped every step at the first failure,
+// since `vp run` had no `--no-bail`. Its fix adds the flag, and the `all` task stays.
+const BAILING = "vp run --log grouped all";
+
 /** @prose
  * # A chained verify
  *
@@ -271,7 +275,8 @@ export const SCRIPT_RULES: Rule[] = [
       const want = standardScripts.verify;
       if (verify !== want) {
         // prose's chain is its own, since its prose check is a task of its own.
-        const { own, late } = pkg.name === PROSE ? { own: [], late: [] } : chain(verify);
+        const { own, late } =
+          pkg.name === PROSE || verify === BAILING ? { own: [], late: [] } : chain(verify);
         return drifted([
           `verify is ${verify}, not ${want}`,
           ...own.map(
@@ -304,10 +309,12 @@ export const SCRIPT_RULES: Rule[] = [
         if (!verify || !want || !onVitePlus(pkg)) return;
         const file = join(dir, "vite.config.ts");
         const kit = onSvelteKit(pkg);
-        if (verify === want) {
+        if (verify === want || verify === BAILING) {
           const vite = read(file);
           const edited = withCached(vite, allFor(pkg), kit);
           if (vite && edited !== vite) writeFileSync(file, edited);
+          if (verify === BAILING)
+            writePkg(dir, { ...pkg, scripts: { ...pkg.scripts, verify: want } });
           return;
         }
         // prose's chain is its own, so its `verify` is left as it is.

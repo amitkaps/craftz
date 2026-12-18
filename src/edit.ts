@@ -149,7 +149,7 @@ export function withoutKey(text: string, path: string[]): string {
 /** @prose
  * # Running verify
  *
- * `verify` is `vp run --log grouped all`, and `all` is a task in `vite.config.ts` that runs the
+ * `verify` is `vp run --no-bail --log grouped all`, and `all` is a task in `vite.config.ts` that runs the
  * repository's scripts side by side, one for each entry in its `dependsOn`.
  *
  * `scripts-verify`'s fix moves a `verify` that chained them with `&&` into that list, and adds

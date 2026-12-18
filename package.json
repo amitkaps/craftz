@@ -31,7 +31,7 @@
     "test": "vp test --run",
     "outline": "prose outline",
     "site": "prose build",
-    "verify": "vp run --log grouped all",
+    "verify": "vp run --no-bail --log grouped all",
     "ship": "node src/cli.ts deploy .prose",
     "fix": "vp check --fix",
     "prose": "prose",

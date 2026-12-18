@@ -783,12 +783,12 @@ test("a chained verify moves to the all task, and the fix moves it once", () => 
       files: { "vite.config.ts": vite() },
       vitePlus: "0.0.0",
     } as unknown as Repo)?.drift;
-  expect(drift()).toEqual([`verify is ${chained()}, not vp run --log grouped all`]);
+  expect(drift()).toEqual([`verify is ${chained()}, not vp run --no-bail --log grouped all`]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(read().scripts).toEqual({
     ...scripts,
     site: "prose build",
-    verify: "vp run --log grouped all",
+    verify: "vp run --no-bail --log grouped all",
   });
   expect(vite()).toBe(
     VITE.replace(
@@ -810,6 +810,41 @@ test("a chained verify moves to the all task, and the fix moves it once", () => 
   expect(drift()).toEqual([]);
 });
 
+test("a verify that stops at the first failure drifts, and the fix adds --no-bail alone", () => {
+  const dir = tmp("craftz-bail-");
+  const scripts = { check: "vp check", verify: "vp run --log grouped all" };
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts, devDependencies: { "vite-plus": "0.0.0" } }),
+  );
+  const config = `export default {
+  run: {
+    cache: { scripts: false, tasks: true },
+    tasks: {
+      checked: { command: "pnpm run check", cache: { input: [{ auto: true }, "!.prose/**", "!dist/**"], env: ["CRAFTZ_PACKED"] } },
+      all: { command: "true", cache: false, dependsOn: ["checked"] },
+    },
+  },
+};
+`;
+  writeFileSync(join(dir, "vite.config.ts"), config);
+  const rule = RULES.find((r) => r.id === "scripts-verify");
+  const read = () => JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Pkg;
+  const drift = () =>
+    rule?.check({
+      pkg: read(),
+      files: { "vite.config.ts": readFileSync(join(dir, "vite.config.ts"), "utf8") },
+      vitePlus: "0.0.0",
+    } as unknown as Repo)?.drift;
+  expect(drift()).toEqual([
+    "verify is vp run --log grouped all, not vp run --no-bail --log grouped all",
+  ]);
+  if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  expect(read().scripts).toEqual({ ...scripts, verify: "vp run --no-bail --log grouped all" });
+  expect(readFileSync(join(dir, "vite.config.ts"), "utf8")).toBe(config);
+  expect(drift()).toEqual([]);
+});
+
 test("an all that runs test and build as scripts drifts, and the fix moves it to the cached form", () => {
   const dir = tmp("craftz-cached-");
   const scripts = {
@@ -817,7 +852,7 @@ test("an all that runs test and build as scripts drifts, and the fix moves it to
     test: "vp test --run",
     build: "vp pack",
     site: "prose build",
-    verify: "vp run --log grouped all",
+    verify: "vp run --no-bail --log grouped all",
   };
   writeFileSync(
     join(dir, "package.json"),
@@ -876,7 +911,7 @@ test("a verify with a step of its own moves as far as it can, and names the step
   expect(scripts).toEqual({ site: "prose build", verify });
   expect(vite).toBe(VITE);
   expect(drift).toEqual([
-    `verify is ${verify}, not vp run --log grouped all`,
+    `verify is ${verify}, not vp run --no-bail --log grouped all`,
     "pnpm size needs a task in vite.config.ts that waits for what it needs",
   ]);
 });
@@ -889,7 +924,7 @@ test("a step that ran after one it may need is named, and left in the chain", ()
   expect(scripts).toEqual({ verify });
   expect(vite).toBe(VITE);
   expect(drift).toEqual([
-    `verify is ${verify}, not vp run --log grouped all`,
+    `verify is ${verify}, not vp run --no-bail --log grouped all`,
     "pnpm test runs after pnpm build, so it's a task in vite.config.ts if it needs it",
   ]);
 });
@@ -1281,7 +1316,7 @@ test("a static site SvelteKit builds keeps vp build, and the fix leaves it", () 
 };
 `;
   writeFileSync(join(dir, "cloudflare.config.ts"), config);
-  const verify = "vp run --log grouped all";
+  const verify = "vp run --no-bail --log grouped all";
   const pkg = {
     scripts: { build: "vp build", verify },
     devDependencies: { "@sveltejs/kit": "3.0.0", wrangler: "4.0.0" },
