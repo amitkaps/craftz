@@ -930,6 +930,11 @@ test("pr writes the format and the generated files, and leaves the lint fixes to
     ["pnpm", "run", "outline"],
     ["pnpm", "run", "rules-index"],
   ]);
+  // SvelteKit's starts with a variable for the lint, which the format doesn't need.
+  expect(writeSteps("TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check --fix && pnpm run paths")).toEqual([
+    ["pnpm", "exec", "vp", "fmt"],
+    ["pnpm", "run", "paths"],
+  ]);
   // A fix that isn't the rule's runs whole, as `scripts-fix` reports it.
   expect(writeSteps("eslint --fix && prettier -w .")).toEqual([["pnpm", "run", "fix"]]);
   expect(writeSteps("vp check --fix && node gen.ts")).toEqual([["pnpm", "run", "fix"]]);

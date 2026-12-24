@@ -7,7 +7,8 @@
  */
 import { tmp } from "./temp.ts";
 import { expect, test } from "vite-plus/test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { BROWSERS } from "../src/browsers.ts";
@@ -19,8 +20,9 @@ import { type FormatConfig, format } from "vite-plus/fmt";
 import { partNames, parts, printed, printedPart, stated } from "../src/stated.ts";
 import { CRAFTZ, type Pkg, VERSIONS, here, readPkg, standard } from "../src/reference.ts";
 import { shipped } from "../src/worker.ts";
-import { runsMappers, withoutKey } from "../src/edit.ts";
+import { setsMappers, withoutKey } from "../src/edit.ts";
 import { rulesetFor } from "../src/settings.ts";
+import { RUN_MAPPERS } from "../src/rules/scripts.ts";
 import { checks, worker } from "../src/survey.ts";
 import type { Repo } from "../src/types.ts";
 
@@ -208,15 +210,18 @@ test("no repository installs typescript, and the fix removes each build of it", 
   expect(drift()).toEqual([]);
 });
 
-test("a SvelteKit repository lets vp check run the content mapper, and the fix sets it up", () => {
+test("a SvelteKit repository has the content mapper's tools, and the fix takes the variable out of its config", () => {
   const dir = tmp("craftz-svelte-check-");
   const rule = RULES.find((r) => r.id === "tools-svelte-check");
   const kit = { devDependencies: { "@sveltejs/kit": "3.5.2", tsrs: "7.0.0" } };
   writeFileSync(join(dir, "package.json"), JSON.stringify(kit));
   // craftz 0.40's file, which tsconfig.json replaces.
   writeFileSync(join(dir, "tsconfig.svelte.json"), "{}");
+  // The line craftz 0.43 wrote, with its comment.
   const config = 'import { defineConfig } from "vite-plus";\n\nexport default defineConfig({});\n';
-  writeFileSync(join(dir, "vite.config.ts"), config);
+  const line = `// tsrs-lint runs the tsconfig's content mappers only when told it may (voidzero-dev/vite-plus#3476).
+process.env["TSRS_LINT_RUN_EXTERNAL_CODE"] = "1";\n\n`;
+  writeFileSync(join(dir, "vite.config.ts"), config.replace("export", `${line}export`));
   const repo = () => {
     const pkg = readPkg(dir);
     // As the survey reads them, a missing file as "".
@@ -230,18 +235,14 @@ test("a SvelteKit repository lets vp check run the content mapper, and the fix s
   };
   expect(rule?.check(repo())?.drift).toEqual([
     "tsconfig.svelte.json is left, and tsconfig.json registers the mapper now",
-    "vite.config.ts doesn't set process.env.TSRS_LINT_RUN_EXTERNAL_CODE, so vp check can't run the mapper",
+    "vite.config.ts sets process.env.TSRS_LINT_RUN_EXTERNAL_CODE, which check and fix set now",
     `tsrs is 7.0.0, not ${VERSIONS["tsrs"]}`,
     `@sveltejs/ts-content-mapper is undefined, not ${VERSIONS["@sveltejs/ts-content-mapper"]}`,
   ]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(rule?.check(repo())?.drift).toEqual([]);
   expect(existsSync(join(dir, "tsconfig.svelte.json"))).toBe(false);
-  // The variable is set once, after the imports, and the config is otherwise as it was.
-  const vite = readFileSync(join(dir, "vite.config.ts"), "utf8");
-  expect(vite.match(/TSRS_LINT_RUN_EXTERNAL_CODE"\] = "1"/g)).toHaveLength(1);
-  expect(vite.indexOf("TSRS")).toBeGreaterThan(vite.indexOf("vite-plus"));
-  expect(vite.indexOf("TSRS")).toBeLessThan(vite.indexOf("export default"));
+  expect(readFileSync(join(dir, "vite.config.ts"), "utf8")).toBe(config);
   expect(Object.keys(readPkg(dir).devDependencies ?? {})).toEqual([
     "@sveltejs/kit",
     "@sveltejs/ts-content-mapper",
@@ -252,7 +253,7 @@ test("a SvelteKit repository lets vp check run the content mapper, and the fix s
 });
 
 test("the variable is read where the config sets it as it loads, to 1", () => {
-  const sets = (line: string) => runsMappers(`import x from "y";\n${line}\nexport default {};\n`);
+  const sets = (line: string) => setsMappers(`import x from "y";\n${line}\nexport default {};\n`);
   expect(sets('process.env["TSRS_LINT_RUN_EXTERNAL_CODE"] = "1";')).toBe(true);
   expect(sets('process.env.TSRS_LINT_RUN_EXTERNAL_CODE = "1";')).toBe(true);
   expect(sets('process.env.TSRS_LINT_RUN_EXTERNAL_CODE = "0";')).toBe(false);
@@ -700,18 +701,48 @@ test("a SvelteKit check runs svelte-check with tsrs after vp check, and the fix 
     return read().scripts?.["check"];
   };
   const svelte = "svelte-check --tsgo";
+  const vp = "TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check --continue-on-error";
   const tail = "pnpm prose check && pnpm craftz check";
   write(`svelte-kit sync && vp check --continue-on-error && ${tail}`);
-  expect(drift()).toEqual([`check doesn't run ${svelte}`]);
+  expect(drift()).toEqual([`check doesn't run ${svelte}`, `check doesn't run ${vp}`]);
   expect(fixed(`svelte-kit sync && vp check --continue-on-error && ${tail}`)).toBe(
-    `svelte-kit sync && vp check --continue-on-error && ${svelte} && ${tail}`,
+    `svelte-kit sync && ${vp} && ${svelte} && ${tail}`,
   );
+  expect(fixed(`vp check && ${tail}`)).toBe(`${vp} && ${svelte} && ${tail}`);
   expect(
     fixed(
       `vp check --continue-on-error && svelte-check --tsgo --tsconfig ./tsconfig.svelte.json && ${tail}`,
     ),
-  ).toBe(`vp check --continue-on-error && ${svelte} && ${tail}`);
+  ).toBe(`${vp} && ${svelte} && ${tail}`);
 });
+
+// A Vite+ that stops reading the variable fails here, before a SvelteKit repository finds out. A
+// mapper that isn't installed is enough, since tsrs only looks for it once it may run one.
+test("the installed Vite+ runs a content mapper with the variable the rules set, and not without", () => {
+  const dir = tmp("craftz-mapper-");
+  symlinkSync(join(here, "..", "node_modules"), join(dir, "node_modules"), "dir");
+  writeFileSync(join(dir, "package.json"), '{ "type": "module" }');
+  writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
+  writeFileSync(
+    join(dir, "vite.config.ts"),
+    "export default { lint: { options: { typeAware: true, typeCheck: true } } };\n",
+  );
+  const contentMappers = [{ package: "no-such-mapper", include: ["*"], extensions: [".svelte"] }];
+  writeFileSync(
+    join(dir, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { types: [] }, contentMappers, files: ["a.ts"] }),
+  );
+  const [variable = "", value] = RUN_MAPPERS.trim().split("=");
+  const ran = (env: NodeJS.ProcessEnv) => {
+    const vp = join(dir, "node_modules/.bin/vp");
+    const run = spawnSync(vp, ["check", "--no-fmt", "a.ts"], { cwd: dir, encoding: "utf8", env });
+    return run.stdout + run.stderr;
+  };
+  expect(ran({ ...process.env, [variable]: undefined })).toContain("--runExternalCode");
+  expect(ran({ ...process.env, [variable]: value })).toContain(
+    "'no-such-mapper' could not be resolved",
+  );
+}, 20_000);
 
 test("fix runs the repository's own generators after vp check --fix, and the fix keeps only those", () => {
   const dir = tmp("craftz-fix-");
@@ -739,6 +770,15 @@ test("fix runs the repository's own generators after vp check --fix, and the fix
   ]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(read().scripts?.["fix"]).toBe("vp check --fix && pnpm run paths");
+  expect(drift()).toEqual([]);
+  // On SvelteKit it starts with the variable that lets the lint run the content mapper.
+  const kit = read();
+  kit.devDependencies = { ...kit.devDependencies, "@sveltejs/kit": "3.5.2" };
+  writeFileSync(file, JSON.stringify(kit));
+  const start = "TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check --fix";
+  expect(drift()).toEqual([`fix doesn't start with ${start}`]);
+  for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  expect(read().scripts?.["fix"]).toBe(`${start} && pnpm run paths`);
   expect(drift()).toEqual([]);
 });
 
