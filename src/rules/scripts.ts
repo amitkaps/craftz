@@ -8,7 +8,15 @@
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Pkg, isCraftz, onSvelteKit, readPkg, standard, read, steps } from "../reference.ts";
-import { allRuns, pinsRootDirs, uncached, withCached, withRootDirs, withVerify } from "../edit.ts";
+import {
+  RUN_EXTERNAL,
+  allRuns,
+  pinsRootDirs,
+  uncached,
+  withCached,
+  withRootDirs,
+  withVerify,
+} from "../edit.ts";
 import { type Worker, workerIn } from "../worker.ts";
 import type { Rule } from "../types.ts";
 import { writePkg, drifted } from "./shared.ts";
@@ -47,6 +55,33 @@ export const PROSE = "@amitkaps/prose";
 // `vp check` runs format, lint and types, and stops at the first that fails unless told not to,
 // so a formatting issue hid the lint and type errors behind it.
 export const VP_CHECK = "vp check --continue-on-error";
+
+/** @prose
+ * # Content mappers in `vp check`
+ *
+ * tsrs reads a `.svelte` import through the tsconfig's content mapper only when told it may run
+ * one, since a mapper is a package's code. `vp check` has no setting that says so yet
+ * ([voidzero-dev/vite-plus#3476](https://github.com/voidzero-dev/vite-plus/issues/3476)), so a
+ * SvelteKit repository's `check` and `fix` set `TSRS_LINT_RUN_EXTERNAL_CODE` before it.
+ *
+ * It was set in `vite.config.ts`, until Vite+ 1.11.1 stopped loading that file in the lint's
+ * process. A script sets it for the terminal, `verify` and CI alike. Without it, `vp check` fails
+ * on the tsconfig's mapper, so a missing one doesn't pass quietly.
+ */
+/** What a SvelteKit `vp check` step starts with. */
+export const RUN_MAPPERS = `${RUN_EXTERNAL}=1 `;
+// A `vp check` step as the repository runs it, with the variable on SvelteKit.
+const linting = (pkg: Pkg, step: string): string =>
+  onSvelteKit(pkg) ? `${RUN_MAPPERS}${step}` : step;
+// The step without the variable, so each form of it is known as the same one.
+const plainly = (step: string): string =>
+  step.startsWith(RUN_MAPPERS) ? step.slice(RUN_MAPPERS.length) : step;
+const isVpCheck = (step: string): boolean => ["vp check", VP_CHECK].includes(plainly(step));
+
+/** Whether a step is the one the rules start `fix` with, on SvelteKit or not. */
+export const startsFix = (step: string | undefined): boolean =>
+  step !== undefined && plainly(step) === standardScripts.fix;
+
 // What `check` runs after `vp check`. prose's own repository builds its command line before it
 // can check, so its prose check is a task of its own.
 export const checkedBy = (pkg: Pkg): string[] =>
@@ -61,7 +96,7 @@ function withSvelteCheck(pkg: Pkg, kept: string[]): string[] {
   if (!onSvelteKit(pkg)) return kept;
   const at = kept.findIndex(isSvelteCheck);
   if (at >= 0) return kept.map((step, n) => (n === at ? SVELTE_CHECK : step));
-  const after = kept.indexOf(VP_CHECK) + 1;
+  const after = kept.indexOf(linting(pkg, VP_CHECK)) + 1;
   return [...kept.slice(0, after), SVELTE_CHECK, ...kept.slice(after)];
 }
 // The scripts `all` runs, of those the repository has.
@@ -201,22 +236,22 @@ export const SCRIPT_RULES: Rule[] = [
       return drifted([
         ...(bare ? ["check runs vp check without --continue-on-error"] : []),
         ...(svelte ? [`check doesn't run ${SVELTE_CHECK}`] : []),
-        ...[...(bare ? [] : [VP_CHECK]), ...checkedBy(pkg)]
+        ...[...(bare ? [] : [linting(pkg, VP_CHECK)]), ...checkedBy(pkg)]
           .filter((step) => !steps(check).includes(step))
           .map((step) => `check doesn't run ${step}`),
       ]);
     },
     fix: {
       in: "files",
-      // A bare vp check gains the flag where it stands. Each other missing step goes last, after a
-      // framework's own checker.
+      // A vp check gains the flag, and SvelteKit's variable, where it stands. Each other missing
+      // step goes last, after a framework's own checker.
       apply: (dir) => {
         const pkg = readPkg(dir);
         const check = pkg.scripts?.check;
         if (!check || !onVitePlus(pkg)) return;
         const kept = withSvelteCheck(
           pkg,
-          steps(check).map((step) => (step === "vp check" ? VP_CHECK : step)),
+          steps(check).map((step) => (isVpCheck(step) ? linting(pkg, VP_CHECK) : step)),
         );
         const missing = checkedBy(pkg).filter((step) => !kept.includes(step));
         const next = [...kept, ...missing].join(" && ");
@@ -230,13 +265,13 @@ export const SCRIPT_RULES: Rule[] = [
     id: "scripts-fix",
     check: ({ pkg, vitePlus }) => {
       const fix = pkg.scripts?.fix;
-      const start = standardScripts.fix;
-      if (!vitePlus || !fix || !start) return undefined;
+      if (!vitePlus || !fix || !standardScripts.fix) return undefined;
+      const start = linting(pkg, standardScripts.fix);
       const all = steps(fix);
       return drifted([
         ...(all[0] === start ? [] : [`fix doesn't start with ${start}`]),
         ...all.flatMap((step) => {
-          const why = step !== start && notGenerator(pkg, step);
+          const why = !startsFix(step) && notGenerator(pkg, step);
           return why ? [`fix runs ${step}, ${why}`] : [];
         }),
       ]);
@@ -246,9 +281,11 @@ export const SCRIPT_RULES: Rule[] = [
       apply: (dir) => {
         const pkg = readPkg(dir);
         const fix = pkg.scripts?.fix;
-        const start = standardScripts.fix;
-        if (!start || !onVitePlus(pkg)) return;
-        const kept = steps(fix ?? "").filter((step) => step !== start && !notGenerator(pkg, step));
+        if (!standardScripts.fix || !onVitePlus(pkg)) return;
+        const start = linting(pkg, standardScripts.fix);
+        const kept = steps(fix ?? "").filter(
+          (step) => !startsFix(step) && !notGenerator(pkg, step),
+        );
         const want = [start, ...kept].join(" && ");
         if (fix === want) return;
         pkg.scripts = { ...pkg.scripts, fix: want };

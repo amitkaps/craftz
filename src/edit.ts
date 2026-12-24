@@ -387,23 +387,18 @@ export function withRootDirs(vite: string): string {
 }
 
 /** @prose
- * # Content mappers in `vp check`
+ * # The variable a config used to set
  *
- * tsrs reads a `.svelte` import through the tsconfig's content mapper only when told it may run
- * one, since a mapper is a package's code. `vp check` starts the type-aware lint with no way to
- * say so from the config ([voidzero-dev/vite-plus#3476](https://github.com/voidzero-dev/vite-plus/issues/3476)).
- * The lint reads `TSRS_LINT_RUN_EXTERNAL_CODE` instead, so a SvelteKit config sets it.
- *
- * It's set in the config, since the terminal, `verify`, CI and the editor all load that file
- * before the lint starts. A variable set in one shell or workflow would miss the others. Without
- * it, `vp check` fails on the tsconfig's mapper, so a missing one doesn't pass quietly.
+ * tsrs runs the tsconfig's content mapper only when `TSRS_LINT_RUN_EXTERNAL_CODE` allows it.
+ * craftz 0.43 and before set it in a SvelteKit `vite.config.ts`, which the lint loaded first.
+ * Vite+ 1.11.1 no longer loads the config in the lint's process, so the line does nothing there.
+ * The scripts set it now, as [scripts.ts](rules/scripts.ts) says, and the fix takes the line out.
  */
 export const RUN_EXTERNAL = "TSRS_LINT_RUN_EXTERNAL_CODE";
 
-const LETS_MAPPERS = `
-// tsrs-lint runs the tsconfig's content mappers only when told it may (voidzero-dev/vite-plus#3476).
-process.env["${RUN_EXTERNAL}"] = "1";
-`;
+// The comment craftz wrote above the line, which goes with it.
+const MAPPERS_COMMENT =
+  "// tsrs-lint runs the tsconfig's content mappers only when told it may (voidzero-dev/vite-plus#3476).";
 
 // The name a member expression reads, as in `a.b` or `a["b"]`.
 const member = (node: Node | undefined): unknown => {
@@ -417,9 +412,9 @@ const isEnv = (node: Node | undefined): boolean =>
   (node["object"] as Node)["name"] === "process" &&
   member(node) === "env";
 
-/** Whether the config sets `process.env.TSRS_LINT_RUN_EXTERNAL_CODE` to `"1"` as it loads. */
-export function runsMappers(vite: string): boolean {
-  return nodes(parsed(vite)?.["body"]).some((statement) => {
+// The statement that sets `process.env.TSRS_LINT_RUN_EXTERNAL_CODE` to `"1"` as the config loads.
+const mappersLine = (vite: string): Node | undefined =>
+  nodes(parsed(vite)?.["body"]).find((statement) => {
     const set = statement["expression"] as Node | undefined;
     const left = set?.["left"] as Node | undefined;
     return (
@@ -430,13 +425,17 @@ export function runsMappers(vite: string): boolean {
       literal(set["right"] as Node) === "1"
     );
   });
-}
 
-/** A Vite config that sets the variable after its imports, or unchanged where it doesn't parse. */
-export function withMappers(vite: string): string {
-  const body = nodes(parsed(vite)?.["body"]);
-  if (!body.length) return vite;
-  const imports = body.filter((statement) => statement.type === "ImportDeclaration");
-  const after = imports.at(-1)?.end ?? body[0]?.start ?? 0;
-  return `${vite.slice(0, after)}\n${LETS_MAPPERS}${vite.slice(after)}`;
+/** Whether the config sets the variable itself, as craftz 0.43 and before wrote it. */
+export const setsMappers = (vite: string): boolean => Boolean(mappersLine(vite));
+
+/** A Vite config without the line that sets the variable, or its comment. */
+export function withoutMappers(vite: string): string {
+  const line = mappersLine(vite);
+  if (!line) return vite;
+  const above = vite.slice(0, line.start).trimEnd();
+  const before = above.endsWith(MAPPERS_COMMENT)
+    ? above.slice(0, -MAPPERS_COMMENT.length).trimEnd()
+    : above;
+  return `${before}${before && "\n\n"}${vite.slice(line.end).trimStart()}`;
 }

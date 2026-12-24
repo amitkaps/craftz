@@ -52,7 +52,7 @@ import {
   updateBranch,
 } from "./github.ts";
 import { capture, ciOnLaptop, readPkg, steps } from "./reference.ts";
-import { standardScripts } from "./rules/scripts.ts";
+import { startsFix } from "./rules/scripts.ts";
 import { LABELS } from "./settings.ts";
 import { lowerHealth } from "./rules/tools.ts";
 import { quietly } from "./quietly.ts";
@@ -380,7 +380,7 @@ export function writeSteps(fix: string | undefined): string[][] {
   const plain = generators.every(
     ([pnpm, run, name, ...more]) => pnpm === "pnpm" && run === "run" && name && !more.length,
   );
-  return start === standardScripts.fix && plain
+  return startsFix(start) && plain
     ? [["pnpm", "exec", "vp", "fmt"], ...generators]
     : [["pnpm", "run", "fix"]];
 }

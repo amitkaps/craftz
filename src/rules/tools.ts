@@ -24,7 +24,7 @@ import {
 import { existsSync, rmSync } from "node:fs";
 import { at, exported, jsonc, literal, valueAt } from "../config.ts";
 import { type Worker, workerIn } from "../worker.ts";
-import { RUN_EXTERNAL, runsMappers, unlike, withMappers, withValues } from "../edit.ts";
+import { RUN_EXTERNAL, setsMappers, unlike, withValues, withoutMappers } from "../edit.ts";
 import { type Config, PLAYWRIGHT, RULED, written } from "../ruled.ts";
 import { BROWSERS, COMPATIBILITY_DATE } from "../pinned.ts";
 import { placesIn } from "../health.ts";
@@ -418,8 +418,8 @@ const pnpm = standard.packageManager?.replace(/^pnpm@/, "");
  *
  * tsrs reads a `.svelte` file through SvelteKit's content mapper, which `tsconfig.json` registers.
  * So `svelte-check` reads each component, and `vp check` reads a `.ts` file's use of one against
- * its real props. A SvelteKit repository has both tools at the reference's version, and its Vite
- * config lets the lint run the mapper, as [edit.ts](../edit.ts) says.
+ * its real props. A SvelteKit repository has both tools at the reference's version, and its scripts
+ * let the lint run the mapper, as [scripts.ts](scripts.ts) says.
  *
  * A `.ts` file that imports a `.svelte` one used to find Svelte's own `declare module '*.svelte'`,
  * which takes any props. `svelte-check --tsgo` blanks that declaration in `node_modules` when it
@@ -441,11 +441,9 @@ const svelteCheck: Rule = {
       ...(files[SVELTE_TSCONFIG]
         ? [`${SVELTE_TSCONFIG} is left, and tsconfig.json registers the mapper now`]
         : []),
-      ...(runsMappers(files["vite.config.ts"] ?? "")
-        ? []
-        : [
-            `vite.config.ts doesn't set process.env.${RUN_EXTERNAL}, so vp check can't run the mapper`,
-          ]),
+      ...(setsMappers(files["vite.config.ts"] ?? "")
+        ? [`vite.config.ts sets process.env.${RUN_EXTERNAL}, which check and fix set now`]
+        : []),
       ...SVELTE_TOOLS.flatMap((name) =>
         deps[name] === VERSIONS[name] ? [] : [`${name} is ${deps[name]}, not ${VERSIONS[name]}`],
       ),
@@ -457,9 +455,7 @@ const svelteCheck: Rule = {
       const pkg = readPkg(dir);
       if (!onSvelteKit(pkg)) return;
       rmSync(join(dir, SVELTE_TSCONFIG), { force: true });
-      editFile(join(dir, "vite.config.ts"), (vite) =>
-        runsMappers(vite) ? vite : withMappers(vite),
-      );
+      editFile(join(dir, "vite.config.ts"), withoutMappers);
       const versions = versionsIn(std);
       const dev: Record<string, string> = { ...pkg.devDependencies };
       for (const name of SVELTE_TOOLS) {
