@@ -17,7 +17,7 @@ export default {
       // Serve the 404.html prose writes for any missing address.
       notFoundHandling: "404-page",
     },
-    compatibilityDate: "2026-12-16",
+    compatibilityDate: "2026-12-17",
     workersDev: false,
     previewUrls: false,
   },

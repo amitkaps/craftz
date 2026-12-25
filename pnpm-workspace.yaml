@@ -30,4 +30,4 @@ allowBuilds:
 # beside Vite+'s own, and a Vite that moves its Rolldown breaks the build. `pnpm bump` writes it
 # with `vite-plus`, and a test holds the two together.
 overrides:
-  vite: "npm:@voidzero-dev/vite-plus-core@8.4.4000"
+  vite: "npm:@voidzero-dev/vite-plus-core@8.4.5000"

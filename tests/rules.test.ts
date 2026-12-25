@@ -8,7 +8,7 @@
 import { tmp } from "./temp.ts";
 import { expect, test } from "vite-plus/test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { BROWSERS } from "../src/browsers.ts";
@@ -160,10 +160,8 @@ test("only an ignored library is on a pre-release, at an exact build", () => {
   ]);
   expect(ignored("")).toEqual(["gofish is on a pre-release, 0.0.9-nightly.1"]);
   expect(drift({ zod: "^4.0.0", vite: "npm:@voidzero-dev/vite-plus-core@1.3.0" })).toBeUndefined();
-  // A tool the reference pins on a pre-release is that build, and no other.
-  const tsrs = VERSIONS["tsrs"] ?? "";
-  expect(drift({ tsrs })).toEqual([]);
-  expect(drift({ tsrs: `^${tsrs}` })).toEqual([`tsrs is on a pre-release, ^${tsrs}`]);
+  // The reference's own versions pass, as they will when Vite+ pins a tsrs pre-release again.
+  expect(drift({ ...standard.dependencies, ...standard.devDependencies })).toBeUndefined();
 });
 
 // svelte-check loads tsrs from the project, so it has to be the build Vite+ type-checks with.
@@ -716,32 +714,49 @@ test("a SvelteKit check runs svelte-check with tsrs after vp check, and the fix 
   ).toBe(`${vp} && ${svelte} && ${tail}`);
 });
 
-// A Vite+ that stops reading the variable fails here, before a SvelteKit repository finds out. A
-// mapper that isn't installed is enough, since tsrs only looks for it once it may run one.
+// A Vite+ that stops reading the variable fails here, before a SvelteKit repository finds out. The
+// mapper only leaves a file, so the test sees whether its process ran. tsrs resolves a mapper
+// before it asks whether it may run one, so a mapper that isn't installed shows nothing.
 test("the installed Vite+ runs a content mapper with the variable the rules set, and not without", () => {
   const dir = tmp("craftz-mapper-");
-  symlinkSync(join(here, "..", "node_modules"), join(dir, "node_modules"), "dir");
+  const mapper = join(dir, "node_modules", "marker-mapper");
+  mkdirSync(mapper, { recursive: true });
+  const contentMapper = { exec: ["node", "server.js"], extensions: [".svelte"] };
+  writeFileSync(
+    join(mapper, "package.json"),
+    JSON.stringify({ name: "marker-mapper", type: "module", typescript: { contentMapper } }),
+  );
+  const marker = join(dir, "ran");
+  writeFileSync(
+    join(mapper, "server.js"),
+    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "");\n`,
+  );
   writeFileSync(join(dir, "package.json"), '{ "type": "module" }');
   writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
+  writeFileSync(join(dir, "b.svelte"), '<script lang="ts">const b = 1;</script>\n');
   writeFileSync(
     join(dir, "vite.config.ts"),
     "export default { lint: { options: { typeAware: true, typeCheck: true } } };\n",
   );
-  const contentMappers = [{ package: "no-such-mapper", include: ["*"], extensions: [".svelte"] }];
+  const contentMappers = [{ package: "marker-mapper", include: ["*"], extensions: [".svelte"] }];
   writeFileSync(
     join(dir, "tsconfig.json"),
-    JSON.stringify({ compilerOptions: { types: [] }, contentMappers, files: ["a.ts"] }),
+    JSON.stringify({
+      compilerOptions: { types: [] },
+      contentMappers,
+      include: ["a.ts", "b.svelte"],
+    }),
   );
   const [variable = "", value] = RUN_MAPPERS.trim().split("=");
   const ran = (env: NodeJS.ProcessEnv) => {
-    const vp = join(dir, "node_modules/.bin/vp");
+    const vp = join(here, "..", "node_modules", ".bin", "vp");
     const run = spawnSync(vp, ["check", "--no-fmt", "a.ts"], { cwd: dir, encoding: "utf8", env });
-    return run.stdout + run.stderr;
+    return { said: run.stdout + run.stderr, ran: existsSync(marker) };
   };
-  expect(ran({ ...process.env, [variable]: undefined })).toContain("--runExternalCode");
-  expect(ran({ ...process.env, [variable]: value })).toContain(
-    "'no-such-mapper' could not be resolved",
-  );
+  const refused = ran({ ...process.env, [variable]: undefined });
+  expect(refused.said).toContain("--runExternalCode");
+  expect(refused.ran).toBe(false);
+  expect(ran({ ...process.env, [variable]: value }).ran).toBe(true);
 }, 20_000);
 
 test("fix runs the repository's own generators after vp check --fix, and the fix keeps only those", () => {
@@ -1399,12 +1414,11 @@ test("a wrangler config is no Worker, and cloudflare-config names it, held or no
   expect(drift({})).toBeUndefined();
 });
 
-// tsrs is the one, since it's the build Vite+ type-checks with, as its own test says.
-test("the reference is on no pre-release but tsrs", () => {
+// tsrs may be one, since it's the build Vite+ type-checks with, as its own test says.
+test("the reference is on no pre-release but a tsrs Vite+ pins", () => {
   const deps = { ...standard.dependencies, ...standard.devDependencies };
-  expect(Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""))).toEqual([
-    "tsrs",
-  ]);
+  const pre = Object.keys(deps).filter((name) => /^\d+\.\d+\.\d+-/.test(deps[name] ?? ""));
+  expect(pre.filter((name) => name !== "tsrs")).toEqual([]);
 });
 
 test("a package's ruleset requires ci and label from Actions, and any other's no check", () => {

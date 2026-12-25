@@ -112,7 +112,7 @@ export async function updateReference(
  */
 /** Moves what the installed `vite-plus` chooses with it: pnpm's override points every `vite` at
  *  its build of Vite, and `tsrs` is the build it type-checks with, which `svelte-check` loads.
- *  `tsrs` is a pre-release, which `update` leaves, so only this moves it. */
+ *  `tsrs` moves only here, since it has to stay the build Vite+ pins, pre-release or not. */
 function pinViteBuilds(dir: string): void {
   const vitePlus = JSON.parse(
     readFileSync(join(dir, "node_modules", "vite-plus", "package.json"), "utf8"),
@@ -134,8 +134,9 @@ function pinViteBuilds(dir: string): void {
 
 async function moveReference(dir: string, log: string[], take: string[]): Promise<string[]> {
   await sh(dir, log, "pnpm", "install", "--ignore-scripts");
-  // `@playwright/test` is held to the version whose Chromium the cloud image ships.
-  const majors = await update(dir, log, ["@playwright/test"]);
+  // `@playwright/test` is held to the version whose Chromium the cloud image ships, and `tsrs` is
+  // the build the new Vite+ pins, which `pinViteBuilds` reads.
+  const majors = await update(dir, log, ["@playwright/test", "tsrs"]);
   // cf moves with the rest, and the workerd it brings sets the Workers' date.
   const cf = readPkg(dir).devDependencies?.["cf"];
   if (cf) pinWorkerd(cf, join(dir, "..", "src", "workerd.json"));
