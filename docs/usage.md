@@ -76,7 +76,7 @@ export default {
   worker: {
     name: "prose",
     domains: ["prose.amitkaps.com"],
-    compatibilityDate: "2026-12-10",
+    compatibilityDate: "2026-12-17",
     workersDev: false,
     previewUrls: false,
   },

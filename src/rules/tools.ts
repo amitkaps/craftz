@@ -593,7 +593,7 @@ export const VERSION_RULES: Rule[] = [
       const ignored = (text ? heldIn(text).held : []).filter((it) => it.reason);
       return drifted(
         pre.flatMap(([name, value]) => {
-          // A tool the reference pins on a pre-release, like tsrs, is that exact build.
+          // A tool the reference pins on a pre-release, as Vite+ may pin tsrs, is that exact build.
           if (VERSIONS[name] === value) return [];
           if (!ignored.some((it) => it.name === name))
             return [`${name} is on a pre-release, ${value}`];
