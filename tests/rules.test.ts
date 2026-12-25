@@ -8,7 +8,7 @@
 import { tmp } from "./temp.ts";
 import { expect, test } from "vite-plus/test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { BROWSERS } from "../src/browsers.ts";
@@ -161,7 +161,7 @@ test("only an ignored library is on a pre-release, at an exact build", () => {
   expect(ignored("")).toEqual(["gofish is on a pre-release, 0.0.9-nightly.1"]);
   expect(drift({ zod: "^4.0.0", vite: "npm:@voidzero-dev/vite-plus-core@1.3.0" })).toBeUndefined();
   // The reference's own versions pass, as they will when Vite+ pins a tsrs pre-release again.
-  expect(drift(VERSIONS)).toBeUndefined();
+  expect(drift({ ...standard.dependencies, ...standard.devDependencies })).toBeUndefined();
 });
 
 // svelte-check loads tsrs from the project, so it has to be the build Vite+ type-checks with.
@@ -753,10 +753,9 @@ test("the installed Vite+ runs a content mapper with the variable the rules set,
     const run = spawnSync(vp, ["check", "--no-fmt", "a.ts"], { cwd: dir, encoding: "utf8", env });
     return { said: run.stdout + run.stderr, ran: existsSync(marker) };
   };
-  expect(ran({ ...process.env, [variable]: undefined })).toEqual({
-    said: expect.stringContaining("--runExternalCode"),
-    ran: false,
-  });
+  const refused = ran({ ...process.env, [variable]: undefined });
+  expect(refused.said).toContain("--runExternalCode");
+  expect(refused.ran).toBe(false);
   expect(ran({ ...process.env, [variable]: value }).ran).toBe(true);
 }, 20_000);
 
