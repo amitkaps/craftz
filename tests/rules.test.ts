@@ -6,6 +6,7 @@
  * not yet, is under one of the doc's parts.
  */
 import { tmp } from "./temp.ts";
+import { mapperProject } from "./mapper.ts";
 import { expect, test } from "vite-plus/test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -714,49 +715,19 @@ test("a SvelteKit check runs svelte-check with tsrs after vp check, and the fix 
   ).toBe(`${vp} && ${svelte} && ${tail}`);
 });
 
-// A Vite+ that stops reading the variable fails here, before a SvelteKit repository finds out. The
-// mapper only leaves a file, so the test sees whether its process ran. tsrs resolves a mapper
-// before it asks whether it may run one, so a mapper that isn't installed shows nothing.
+// A Vite+ that stops reading the variable fails here, before a SvelteKit repository finds out.
 test("the installed Vite+ runs a content mapper with the variable the rules set, and not without", () => {
-  const dir = tmp("craftz-mapper-");
-  const mapper = join(dir, "node_modules", "marker-mapper");
-  mkdirSync(mapper, { recursive: true });
-  const contentMapper = { exec: ["node", "server.js"], extensions: [".svelte"] };
-  writeFileSync(
-    join(mapper, "package.json"),
-    JSON.stringify({ name: "marker-mapper", type: "module", typescript: { contentMapper } }),
-  );
-  const marker = join(dir, "ran");
-  writeFileSync(
-    join(mapper, "server.js"),
-    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "");\n`,
-  );
-  writeFileSync(join(dir, "package.json"), '{ "type": "module" }');
-  writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
-  writeFileSync(join(dir, "b.svelte"), '<script lang="ts">const b = 1;</script>\n');
-  writeFileSync(
-    join(dir, "vite.config.ts"),
-    "export default { lint: { options: { typeAware: true, typeCheck: true } } };\n",
-  );
-  const contentMappers = [{ package: "marker-mapper", include: ["*"], extensions: [".svelte"] }];
-  writeFileSync(
-    join(dir, "tsconfig.json"),
-    JSON.stringify({
-      compilerOptions: { types: [] },
-      contentMappers,
-      include: ["a.ts", "b.svelte"],
-    }),
-  );
+  const { dir, ran } = mapperProject();
   const [variable = "", value] = RUN_MAPPERS.trim().split("=");
-  const ran = (env: NodeJS.ProcessEnv) => {
+  const checked = (env: NodeJS.ProcessEnv) => {
     const vp = join(here, "..", "node_modules", ".bin", "vp");
     const run = spawnSync(vp, ["check", "--no-fmt", "a.ts"], { cwd: dir, encoding: "utf8", env });
-    return { said: run.stdout + run.stderr, ran: existsSync(marker) };
+    return run.stdout + run.stderr;
   };
-  const refused = ran({ ...process.env, [variable]: undefined });
-  expect(refused.said).toContain("--runExternalCode");
-  expect(refused.ran).toBe(false);
-  expect(ran({ ...process.env, [variable]: value }).ran).toBe(true);
+  expect(checked({ ...process.env, [variable]: undefined })).toContain("--runExternalCode");
+  expect(ran()).toBe(false);
+  checked({ ...process.env, [variable]: value });
+  expect(ran()).toBe(true);
 }, 20_000);
 
 test("fix runs the repository's own generators after vp check --fix, and the fix keeps only those", () => {
