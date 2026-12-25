@@ -9,6 +9,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { readJson, readPkg } from "./reference.ts";
+import { RUN_EXTERNAL } from "./edit.ts";
 import { leftByHand, type Row } from "./report.ts";
 
 /** craftz's own name among the repositories, since its run moves the reference too. */
@@ -89,9 +90,14 @@ export async function findings(error: unknown, dir: string): Promise<string[]> {
 }
 
 // The lint again, in the format that names each error's rule and line. It exits 1 on an error, and
-// its output is what's wanted then.
+// its output is what's wanted then. It may run content mappers, as a SvelteKit `check` does, or
+// it reports the tsconfig's mapper as the one error, in place of those the step found.
 const lintJson = (dir: string): Promise<string> =>
-  run("pnpm", ["exec", "vp", "lint", "--format", "json"], { cwd: dir, maxBuffer: 64 << 20 }).then(
+  run("pnpm", ["exec", "vp", "lint", "--format", "json"], {
+    cwd: dir,
+    maxBuffer: 64 << 20,
+    env: { ...process.env, [RUN_EXTERNAL]: "1" },
+  }).then(
     ({ stdout }) => stdout,
     (error: unknown) =>
       typeof error === "object" && error && "stdout" in error && typeof error.stdout === "string"
