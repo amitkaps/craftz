@@ -40,9 +40,9 @@ import { discard, temporary } from "./temp.ts";
 type Measured = {
   name: string;
   rule: string;
-  // What a place past a band is, as a count of them reads, like "3 functions over 50 lines".
+  // What a place past a band is, as a count of them reads, like "3 source files over 300 lines".
   words: (band: number) => string;
-  // Whether a test file counts. A long test file costs less than a long source file.
+  // Whether a test counts. A long test costs less than long source, and a tangled one doesn't.
   tests: boolean;
   // The plugin whose rule it is, where it isn't oxlint's own.
   plugin?: string;
@@ -89,8 +89,9 @@ export const MEASURES: Measure[] = [
     sized: true,
     rule: "max-lines-per-function",
     target: 50,
-    words: (band) => `functions over ${band} lines`,
-    tests: true,
+    words: (band) => `source functions over ${band} lines`,
+    // A `describe` is one function round a list of tests, so its length says little of either.
+    tests: false,
     says: { message: "{name} has too many lines ({value}). Maximum allowed is {max}." },
   },
   {
