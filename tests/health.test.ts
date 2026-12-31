@@ -116,8 +116,13 @@ test("each import that closes a cycle counts, a type's import too", () => {
   });
 });
 
-test("oxlint finds the places over each band, and a test file may be long", () => {
+test("oxlint finds the places over each band, and a test may be long but not tangled", () => {
+  const longFunction = `export function long(a: number) {\n${lines(51, () => "  a += 1;")}\n  return a;\n}\n`;
   const dir = repository({
+    "src/long-function.ts": longFunction,
+    "tests/long-function.test.ts": longFunction,
+    // Its parameters count in a test too, as its complexity and nesting do.
+    "tests/wide.test.ts": params("wide", 5),
     "src/wide.ts": params("wide", 5) + params("fits", 4) + params("wider", 9),
     "src/long.ts": long(301),
     "tests/long.test.ts": long(301),
@@ -132,10 +137,11 @@ test("oxlint finds the places over each band, and a test file may be long", () =
   if (typeof places !== "object") throw new Error(`no places: ${places}`);
   // The bands double from the target, and stop at the first with nothing over it.
   expect(places["params"]).toEqual({
-    4: ["src/wide.ts:1", "src/wide.ts:7"],
+    4: ["src/wide.ts:1", "src/wide.ts:7", "tests/wide.test.ts:1"],
     8: ["src/wide.ts:7"],
     16: [],
   });
+  expect(places["functionLoc"]).toEqual({ 50: ["src/long-function.ts:1"], 100: [] });
   expect(places["fileLoc"]).toEqual({ 300: ["src/long.ts:301"], 600: [] });
   expect(places["fileImports"]).toEqual({ 10: ["src/wide-imports.ts:11"], 20: [] });
   expect(places["complexity"]).toEqual({ 20: [] });
