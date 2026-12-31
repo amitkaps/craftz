@@ -7,9 +7,9 @@
  */
 import { tmp } from "./temp.ts";
 import { expect, test } from "vite-plus/test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { departuresAt } from "../src/departures.ts";
+import { departuresAt, setDepartures } from "../src/departures.ts";
 import type { Departures } from "../src/types.ts";
 import { here } from "../src/reference.ts";
 import { RULES } from "../src/rules.ts";
@@ -265,3 +265,18 @@ test(
     expect(read().codeHealth).toMatchObject({ params: { target: 4, over: { 4: 1 } } });
   },
 );
+
+test("lowering a band to none takes it out of the file, so the check passes after the fix", () => {
+  const dir = tmp("craftz-lowered-");
+  const file = join(dir, "craftz.config.ts");
+  const line = (over: string) =>
+    `export default {\n  hold: { "tools-test": "why" },\n  codeHealth: {\n    params: { target: 4, over: { ${over} } },\n  },\n};\n`;
+  const over = { 4: 3, 8: 1 };
+  writeFileSync(file, line("4: 4, 8: 2, 16: 1"));
+  setDepartures(dir, { codeHealth: { params: { target: 4, over } } });
+  expect(readFileSync(file, "utf8")).toBe(line("4: 3, 8: 1"));
+  // A band in the middle goes too, and what isn't the record stays.
+  writeFileSync(file, line("4: 4, 8: 2, 16: 1"));
+  setDepartures(dir, { codeHealth: { params: { target: 4, over: { 4: 3, 16: 1 } } } });
+  expect(readFileSync(file, "utf8")).toBe(line("4: 3, 16: 1"));
+});
