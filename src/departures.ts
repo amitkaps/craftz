@@ -15,7 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Node, exported, literal, nodes, properties } from "./config.ts";
-import { withValues, withoutKey } from "./edit.ts";
+import { withValues, withWhole, withoutKey } from "./edit.ts";
 import { readPkg } from "./reference.ts";
 import { keyed, written } from "./ruled.ts";
 import { writePkg } from "./rules/shared.ts";
@@ -89,7 +89,8 @@ export const departuresAt = (dir: string): Departures | string => {
 };
 
 /** Sets each of `values` in `dir`'s `craftz.config.ts`, keeping what else it says, or writes the
- *  file where there's none. A hold in `renamed` loses its old id first. */
+ *  file where there's none. A hold in `renamed` loses its old id first. The code-health record is
+ *  written whole, so a band that's down to none goes, and a hold is only ever added. */
 export function setDepartures(dir: string, values: Departures, renamed: string[] = []): void {
   const file = join(dir, DEPARTURES);
   if (!existsSync(file)) {
@@ -97,10 +98,12 @@ export function setDepartures(dir: string, values: Departures, renamed: string[]
     return;
   }
   const before = readFileSync(file, "utf8");
-  const text = withValues(
+  const { codeHealth, ...rest } = values;
+  const set = withValues(
     renamed.reduce((it, id) => withoutKey(it, ["hold", id]), before),
-    values,
+    rest,
   );
+  const text = codeHealth === undefined ? set : withWhole(set, "codeHealth", codeHealth);
   if (text !== before) writeFileSync(file, text);
 }
 
