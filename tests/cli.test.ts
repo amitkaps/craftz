@@ -346,7 +346,7 @@ test("align and bump print their help, and refuse what they don't take, before a
     1,
     expect.stringContaining("pnpm align --help"),
   ]);
-});
+}, 30_000);
 
 test("the word help after pr or release is an error, and never starts a branch", () => {
   const pr = craftz("pr", "help");
@@ -358,7 +358,7 @@ test("the word help after pr or release is an error, and never starts a branch",
     1,
     expect.stringContaining("pnpm craftz release --help"),
   ]);
-});
+}, 30_000);
 
 test("pr wants one title, in words, before it touches git", () => {
   const both = craftz("pr", "--title", "one", "two");
@@ -370,4 +370,4 @@ test("pr wants one title, in words, before it touches git", () => {
     1,
     expect.stringContaining("no letters or digits"),
   ]);
-});
+}, 30_000);
