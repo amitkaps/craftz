@@ -18,6 +18,7 @@ import {
   exported,
   keyOf,
   literal,
+  nodeIn,
   nodes,
   parsed,
   passedTo,
@@ -25,6 +26,7 @@ import {
   within,
 } from "./config.ts";
 import { type Config, keyed, written } from "./ruled.ts";
+import { isRecord, valueIn } from "./shape.ts";
 
 /** @prose
  * # The values a config writes out
@@ -76,7 +78,7 @@ export const unlike = (vite: string, values: Config): [string[], unknown][] =>
 // Adds `key: value` to an object node, after its last key, or as its only one.
 function withKey(text: string, object: Node, name: string, value: string, top: boolean): string {
   const key = keyed(name);
-  const last = (object["properties"] as Node[]).at(-1);
+  const last = nodes(object["properties"]).at(-1);
   if (!last) return `${text.slice(0, object.start)}{ ${key}: ${value} }${text.slice(object.end)}`;
   const comma = text[last.end] === ",";
   const after = last.end + (comma ? 1 : 0);
@@ -90,10 +92,10 @@ function withKey(text: string, object: Node, name: string, value: string, top: b
 // out inside it, like a spread, stays. `undefined` where the node isn't an array of its own.
 function appended(text: string, node: Node, value: unknown): string | undefined {
   const elements = node["elements"];
-  if (node.type !== "ArrayExpression" || !Array.isArray(elements) || !Array.isArray(value)) return;
-  const have = literal(node) as unknown[];
+  const have = literal(node);
+  if (node.type !== "ArrayExpression" || !Array.isArray(have) || !Array.isArray(value)) return;
   const missing = value.filter((it) => !have.includes(it)).map(written);
-  const last = (elements as Node[]).at(-1);
+  const last = nodes(elements).at(-1);
   if (!missing.length) return text;
   if (!last) return `${text.slice(0, node.start)}[${missing.join(", ")}]${text.slice(node.end)}`;
   return `${text.slice(0, last.end)}, ${missing.join(", ")}${text.slice(last.end)}`;
@@ -196,11 +198,9 @@ export function allRuns(vite: string): string[] | undefined {
   const names = allOf(vite);
   if (!names) return undefined;
   const tasks = literal(at(exported(vite), ["run", "tasks"]));
-  const defined = tasks && typeof tasks === "object" ? (tasks as Record<string, unknown>) : {};
+  const defined = isRecord(tasks) ? tasks : {};
   return names.map((name) => {
-    const task = defined[name];
-    const command =
-      task && typeof task === "object" ? (task as { command?: unknown }).command : undefined;
+    const command = valueIn(defined[name], "command");
     const script =
       typeof command === "string" ? /^pnpm run ([\w:-]+)$/.exec(command)?.[1] : undefined;
     return script ?? name;
@@ -282,7 +282,7 @@ function cachedValues(vite: string, scripts: string[], kit: boolean): Config | u
   const names = allOf(vite);
   if (!names) return undefined;
   const found = literal(at(exported(vite), ["run", "tasks"]));
-  const defined = (found && typeof found === "object" ? found : {}) as Record<string, unknown>;
+  const defined = isRecord(found) ? found : {};
   const own = (name: string): { command?: unknown; cache?: unknown; dependsOn?: unknown } => {
     const task = defined[name];
     return task && typeof task === "object" ? task : {};
@@ -385,8 +385,8 @@ export function pinsRootDirs(vite: string): boolean {
   return (config ? within(config) : []).some((node) => {
     const assigned =
       node.type === "AssignmentExpression" &&
-      ((node["left"] as Node)["property"] as Node | undefined)?.["name"] === "rootDirs";
-    const value = assigned ? (node["right"] as Node) : at(node, ["rootDirs"]);
+      nodeIn(nodeIn(node, "left"), "property")?.["name"] === "rootDirs";
+    const value = assigned ? nodeIn(node, "right") : at(node, ["rootDirs"]);
     return compared(literal(value)) === compared(ROOT_DIRS);
   });
 }
@@ -415,27 +415,27 @@ const MAPPERS_COMMENT =
 
 // The name a member expression reads, as in `a.b` or `a["b"]`.
 const member = (node: Node | undefined): unknown => {
-  const property = node?.["property"] as Node | undefined;
+  const property = nodeIn(node, "property");
   return node?.["computed"] ? literal(property) : property?.["name"];
 };
 
 // Whether `node` is `process.env`.
 const isEnv = (node: Node | undefined): boolean =>
   node?.type === "MemberExpression" &&
-  (node["object"] as Node)["name"] === "process" &&
+  nodeIn(node, "object")?.["name"] === "process" &&
   member(node) === "env";
 
 // The statement that sets `process.env.TSRS_LINT_RUN_EXTERNAL_CODE` to `"1"` as the config loads.
 const mappersLine = (vite: string): Node | undefined =>
   nodes(parsed(vite)?.["body"]).find((statement) => {
-    const set = statement["expression"] as Node | undefined;
-    const left = set?.["left"] as Node | undefined;
+    const set = nodeIn(statement, "expression");
+    const left = nodeIn(set, "left");
     return (
       set?.type === "AssignmentExpression" &&
       left?.type === "MemberExpression" &&
-      isEnv(left["object"] as Node) &&
+      isEnv(nodeIn(left, "object")) &&
       member(left) === RUN_EXTERNAL &&
-      literal(set["right"] as Node) === "1"
+      literal(nodeIn(set, "right")) === "1"
     );
   });
 

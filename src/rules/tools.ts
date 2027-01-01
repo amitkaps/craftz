@@ -165,8 +165,9 @@ export const holdsNode = (vite: string): boolean => {
 export function withNode(vite: string): unknown[] | undefined {
   const node = at(exported(vite), NEVER);
   const have = node ? literal(node) : [];
-  const elements = (node?.["elements"] as unknown[] | undefined) ?? [];
-  if (!Array.isArray(have) || have.length !== elements.length) return undefined;
+  const elements = node?.["elements"] ?? [];
+  if (!Array.isArray(have) || !Array.isArray(elements)) return undefined;
+  if (have.length !== elements.length) return undefined;
   const had: unknown[] = have;
   return [...had, NODE];
 }

@@ -47,6 +47,7 @@ import { capture, OWNER, onMain } from "./reference.ts";
 import { origin } from "./survey.ts";
 import { temporary } from "./temp.ts";
 import { type Parsed } from "./args.ts";
+import { valueIn, whyOf } from "./shape.ts";
 
 /** Why the plan isn't ready for this version, or undefined when it is. */
 export function unready(plan: string, version: string): string | undefined {
@@ -106,10 +107,12 @@ export function openRelease(github: Releasing): { pull: Pull; found: boolean } {
     github.autoMerge(pull.number);
     return { pull, found: Boolean(open) };
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    throw new Error(`${why}\nRun the same command again, which finishes what this run left.`, {
-      cause: error,
-    });
+    throw new Error(
+      `${whyOf(error)}\nRun the same command again, which finishes what this run left.`,
+      {
+        cause: error,
+      },
+    );
   }
 }
 
@@ -199,7 +202,7 @@ export function release(dir: string, input: Parsed): void {
           stdio: ["pipe", "pipe", "pipe"],
         }).trim();
       } catch (error) {
-        const said = String((error as { stderr?: unknown }).stderr ?? error).trim();
+        const said = String(valueIn(error, "stderr") ?? error).trim();
         return fail(`git ${args[0]}: ${said.split("\n")[0]}`);
       }
     };
@@ -246,7 +249,7 @@ export function release(dir: string, input: Parsed): void {
       autoMerge: (number) => autoMerge(number, where),
     });
   } catch (error) {
-    return fail((error as Error).message);
+    return fail(whyOf(error));
   }
 
   const { pull, found } = opened;

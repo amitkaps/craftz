@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { OWNER, type Pkg, TOPIC, VERSIONS, ciOnLaptop, gh, here, nodeMajor } from "./reference.ts";
 import type { BranchRule } from "./types.ts";
 import type { Worker } from "./worker.ts";
+import { whyInShort, whyOf } from "./shape.ts";
 
 const json = (file: string): unknown => JSON.parse(readFileSync(join(here, file), "utf8"));
 
@@ -289,7 +290,7 @@ function buildDrift(tagId: string): string[] {
   try {
     builds = cf("builds", "workers", "get", tagId) as Builds;
   } catch (error) {
-    if ((error as Error).message.includes("[12040]")) {
+    if (whyOf(error).includes("[12040]")) {
       return [UNCONNECTED];
     }
     throw error;
@@ -373,8 +374,10 @@ export function accessDrift(site: Worker): { public: boolean; drift: string[] } 
       policies?: unknown[];
     }[];
   } catch (error) {
-    const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    return { public: false, drift: [`Access couldn't be read for ${site.domain}: ${reason}`] };
+    return {
+      public: false,
+      drift: [`Access couldn't be read for ${site.domain}: ${whyInShort(error)}`],
+    };
   }
   if (!apps.length) return { public: true, drift: [] };
   if (!apps.some((app) => app.policies?.length)) {

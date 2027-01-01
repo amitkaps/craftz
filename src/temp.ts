@@ -23,6 +23,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { valueIn } from "./shape.ts";
 
 /** What every folder craftz makes starts with. */
 export const PREFIX = "craftz-";
@@ -84,7 +85,7 @@ export const running = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return valueIn(error, "code") === "EPERM";
   }
 };
 

@@ -41,6 +41,7 @@ import { type Command, type Parsed, SPECS, parsed } from "./args.ts";
 import { checkFolder, origin } from "./survey.ts";
 import type { Finding } from "./types.ts";
 import { workerIn } from "./worker.ts";
+import { whyOf } from "./shape.ts";
 
 // Each drift a finding, in markz's line. Drift is a warning, and a held rule's drift ends with
 // its reason. A held rule with more than one is one line, the first and the count, unless `all`.
@@ -128,7 +129,7 @@ async function deploy(dir: string, folder: string | undefined): Promise<number> 
       for (const line of await upload(dir, folder)) console.log(`    ${line}`);
       return 0;
     } catch (error) {
-      console.error(`craftz deploy: ${(error as Error).message}`);
+      console.error(`craftz deploy: ${whyOf(error)}`);
       return 1;
     }
   }

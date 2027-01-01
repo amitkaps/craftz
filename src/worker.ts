@@ -29,6 +29,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exported, literal } from "./config.ts";
 import { steps } from "./reference.ts";
+import { isRecord, valueIn } from "./shape.ts";
 
 /** A repository's Worker, as its config states it. */
 export type Worker = {
@@ -69,15 +70,14 @@ export function shipped(ship: string | undefined): string | undefined {
   return undefined;
 }
 
-type Config = Record<string, unknown> & { assets?: { directory?: unknown } };
-
 const string = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
 /** cf's `worker`, or a `site()` call's argument, which is the Worker itself. */
-function cf(text: string): Config | undefined {
-  const value = literal(exported(text)) as Config | undefined;
-  return (value?.["worker"] as Config | undefined) ?? value;
+function cf(text: string): Record<string, unknown> | undefined {
+  const value = literal(exported(text));
+  if (!isRecord(value)) return undefined;
+  return isRecord(value["worker"]) ? value["worker"] : value;
 }
 
 /** The Worker the config files state, by name, or none. */
@@ -86,7 +86,8 @@ export function worker(files: Record<string, string | undefined>): Worker | unde
   const config = text ? cf(text) : undefined;
   const name = string(config?.["name"]);
   if (!config || !name) return undefined;
-  const named = string(config.assets?.directory);
+  const named = string(valueIn(config["assets"], "directory"));
+  const { domains } = config;
   const pkg = JSON.parse(files["package.json"] || "{}") as {
     scripts?: Record<string, string>;
     dependencies?: Record<string, string>;
@@ -96,7 +97,7 @@ export function worker(files: Record<string, string | undefined>): Worker | unde
   return {
     file: CONFIG,
     name,
-    domain: string((config["domains"] as unknown[] | undefined)?.[0]),
+    domain: Array.isArray(domains) ? string(domains[0]) : undefined,
     workersDev: config["workersDev"] !== false,
     previewUrls: config["previewUrls"] !== false,
     directory: shipped(pkg.scripts?.["ship"]) ?? named,

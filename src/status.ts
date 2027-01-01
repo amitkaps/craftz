@@ -36,6 +36,7 @@ import { accessDrift, cf, cloudflareLogin, workerTag } from "./settings.ts";
 import { pages } from "./github.ts";
 import { OWNER, gh, onMain, type Pkg } from "./reference.ts";
 import type { Worker } from "./worker.ts";
+import { whyInShort, whyOf } from "./shape.ts";
 
 /** One line of the status: what it is, what was found, and whether it's fine. */
 export type Line = { what: string; found: string; ok: boolean };
@@ -152,7 +153,7 @@ async function answers(url: string): Promise<number | string> {
     const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
     return response.status;
   } catch (error) {
-    return (error as Error).message;
+    return whyOf(error);
   }
 }
 
@@ -233,7 +234,7 @@ function githubLines(repo: string): Line[] {
     return [
       {
         what: "GitHub",
-        found: `couldn't be read: ${(error as Error).message.split("\n")[0]}`,
+        found: `couldn't be read: ${whyInShort(error)}`,
         ok: false,
       },
     ];
@@ -250,7 +251,7 @@ async function npmLine(repo: string, name: string): Promise<Line> {
     const main = JSON.parse(onMain(repo, "package.json").text) as { version?: string };
     return npmIn(latest, main.version);
   } catch (error) {
-    return { what: "npm", found: `couldn't be read: ${(error as Error).message}`, ok: false };
+    return { what: "npm", found: `couldn't be read: ${whyOf(error)}`, ok: false };
   }
 }
 

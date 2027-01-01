@@ -20,6 +20,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { finding } from "@amitkaps/markz/rules";
 import { helpOn, scriptHelp, show } from "./stated.ts";
+import { whyOf } from "./shape.ts";
 
 /**
  * What a command takes after its name. `dir` is one folder, `one` and `command` one word, `none`
@@ -192,7 +193,7 @@ export function reading(name: Command | Script, argv: string[]): Reading {
       ),
     });
   } catch (error) {
-    const why = error instanceof Error ? (error.message.split(". ")[0] ?? "") : String(error);
+    const why = whyOf(error).split(". ")[0] ?? "";
     return refuse(why.replace(/\.$/, ""));
   }
 

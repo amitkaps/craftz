@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { readJson, readPkg } from "./reference.ts";
 import { RUN_EXTERNAL } from "./edit.ts";
 import { leftByHand, type Row } from "./report.ts";
+import { textIn, whyInShort } from "./shape.ts";
 
 /** craftz's own name among the repositories, since its run moves the reference too. */
 export const SELF = "craftz";
@@ -44,8 +45,7 @@ export async function sh(
     log.push(stdout, stderr);
     return stdout;
   } catch (error) {
-    const { stdout = "", stderr = "" } = error as { stdout?: string; stderr?: string };
-    log.push(stdout, stderr);
+    log.push(textIn(error, "stdout"), textIn(error, "stderr"));
     throw error;
   }
 }
@@ -73,20 +73,11 @@ export function versionsIn(dir: string, repo: string): Deps {
 /** What a failed step leaves by hand, read from its output by `leftByHand`, with oxlint's JSON
  *  when it ran the lint, or the step's first line when it printed none. */
 export async function findings(error: unknown, dir: string): Promise<string[]> {
-  const {
-    stdout = "",
-    stderr = "",
-    message = "",
-  } = error as {
-    stdout?: string;
-    stderr?: string;
-    message?: string;
-  };
-  const output = `${stdout}\n${stderr}`;
+  const output = `${textIn(error, "stdout")}\n${textIn(error, "stderr")}`;
   const ranLint = /^Found \d+ errors?/m.test(output);
   const lint = ranLint ? await lintJson(dir) : "";
   const found = leftByHand(output, lint);
-  return found.length ? found : [message.split("\n")[0] ?? ""];
+  return found.length ? found : [whyInShort(error)];
 }
 
 // The lint again, in the format that names each error's rule and line. It exits 1 on an error, and

@@ -56,6 +56,7 @@ import { startsFix } from "./rules/scripts.ts";
 import { LABELS } from "./settings.ts";
 import { lowerHealth } from "./rules/tools.ts";
 import { quietly } from "./quietly.ts";
+import { whyOf } from "./shape.ts";
 
 function fail(message: string): never {
   console.error(message);
@@ -67,7 +68,7 @@ function onGitHub<T>(call: () => T): T {
   try {
     return call();
   } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error));
+    return fail(whyOf(error));
   }
 }
 
