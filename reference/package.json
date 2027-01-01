@@ -18,8 +18,8 @@
     "craftz": "craftz"
   },
   "devDependencies": {
-    "@amitkaps/markz": "0.10.0",
-    "@amitkaps/prose": "0.16.0",
+    "@amitkaps/markz": "0.11.0",
+    "@amitkaps/prose": "0.17.0",
     "@playwright/test": "1.63.0",
     "@sveltejs/ts-content-mapper": "0.2.2",
     "@types/node": "26.6.12",
