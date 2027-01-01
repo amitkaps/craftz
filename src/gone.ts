@@ -402,7 +402,7 @@ export const ending = (browser: string | undefined, kept?: string, standing?: st
 
 /** Deletes each local branch that merged, and pulls `main` when it's on it. With `others`, the branch you're on stays, and a
  *  run that deletes nothing prints nothing. */
-export function gone({ others = false } = {}): void {
+export async function gone({ others = false } = {}): Promise<void> {
   for (const line of cleared(clear())) console.log(line);
   const current = output("branch", "--show-current");
   const standing = others || current === "main" ? undefined : mergeReady(current);
@@ -426,7 +426,7 @@ export function gone({ others = false } = {}): void {
   if (!branches.length && !others) console.log("No merged branches to delete.");
   if (!others) {
     writeOutline();
-    for (const line of ending(browserOnMain(), keptLine(kept), standing)) console.log(line);
+    for (const line of ending(await browserOnMain(), keptLine(kept), standing)) console.log(line);
   }
 }
 

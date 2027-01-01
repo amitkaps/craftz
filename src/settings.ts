@@ -9,7 +9,8 @@
  * A login that isn't there isn't drift. Each side says what it couldn't do, once, and the rest
  * goes on.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { OWNER, type Pkg, TOPIC, VERSIONS, ciOnLaptop, gh, here, nodeMajor } from "./reference.ts";
@@ -217,11 +218,11 @@ export function removeClassic(repo: string): void {
  * account named like the GitHub owner, which is where every Worker is, or the only one. The
  * answer is the reason it can't, or nothing when it can.
  */
-export function cloudflareLogin(): string | undefined {
+export async function cloudflareLogin(): Promise<string | undefined> {
   if (process.env["CLOUDFLARE_ACCOUNT_ID"]) return undefined;
   let listed: unknown;
   try {
-    listed = cf("accounts", "list");
+    listed = await cf("accounts", "list");
   } catch {
     return "cf isn't logged in";
   }
@@ -239,32 +240,32 @@ export function cloudflareLogin(): string | undefined {
  * as `gh` is. It has to be the reference's version, since its output can change between
  * versions. When it isn't, pnpm fetches that version once and keeps it in its cache.
  */
-let command: [string, ...string[]] | undefined;
+let command: Promise<[string, ...string[]]> | undefined;
 
-function cfCommand(): [string, ...string[]] {
-  if (command) return command;
+async function cfCommand(): Promise<[string, ...string[]]> {
   const want = VERSIONS["cf"] ?? "";
   let found = "";
   try {
-    found = execFileSync("cf", ["--version"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    found = (await promisify(execFile)("cf", ["--version"])).stdout.trim();
   } catch {
     // No cf on the PATH means fetching the reference's, as a different version does.
   }
-  command = found === want ? ["cf"] : ["pnpm", "dlx", `cf@${want}`];
-  return command;
+  return found === want ? ["cf"] : ["pnpm", "dlx", `cf@${want}`];
 }
 
-export function cf(...args: string[]): unknown {
-  const [bin, ...pre] = cfCommand();
-  const out = execFileSync(bin, [...pre, ...args], {
+/** What a `cf` command answers. Calls can run side by side, once `cloudflareLogin` has answered. */
+export async function cf(...args: string[]): Promise<unknown> {
+  command ??= cfCommand();
+  const [bin, ...pre] = await command;
+  const running = promisify(execFile)(bin, [...pre, ...args], {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, CF_QUIET: "1" },
   });
-  return out.trim() ? JSON.parse(out) : undefined;
+  // A prompt reads the end of its input and gives up, rather than wait for an answer.
+  running.child.stdin?.end();
+  const { stdout } = await running;
+  return stdout.trim() ? JSON.parse(stdout) : undefined;
 }
 
 /** @prose
@@ -288,25 +289,27 @@ type Builds = Read<typeof BUILDS>;
 const WORKERS = listOf(
   object({ id: text, name: text }, { subdomain: orNull(object({}, { url: orNull(text) })) }),
 );
-let workers: Read<typeof WORKERS> | undefined;
+let workers: Promise<unknown> | undefined;
 
 /** A Worker's id on Cloudflare, by name, and its `workers.dev` address. */
-export function workerTag(name: string): { id: string; dev: string | undefined } | undefined {
-  workers ??= WORKERS(cf("workers", "list"), "cf's Workers");
-  const found = workers.find((w) => w.name === name);
+export async function workerTag(
+  name: string,
+): Promise<{ id: string; dev: string | undefined } | undefined> {
+  workers ??= cf("workers", "list");
+  const found = WORKERS(await workers, "cf's Workers").find((w) => w.name === name);
   return found && { id: found.id, dev: found.subdomain?.url ?? undefined };
 }
 
-const tag = (name: string): string | undefined => workerTag(name)?.id;
+const tag = async (name: string): Promise<string | undefined> => (await workerTag(name))?.id;
 
 const UNCONNECTED = "Worker isn't connected to its repository";
 
 // A Worker that isn't connected to its repository has no build settings, and Cloudflare says so
 // with error 12040.
-function buildDrift(tagId: string): string[] {
+async function buildDrift(tagId: string): Promise<string[]> {
   let builds: Builds;
   try {
-    builds = BUILDS(cf("builds", "workers", "get", tagId), "the Worker's build settings");
+    builds = BUILDS(await cf("builds", "workers", "get", tagId), "the Worker's build settings");
   } catch (error) {
     if (whyOf(error).includes("[12040]")) {
       return [UNCONNECTED];
@@ -325,8 +328,8 @@ function buildDrift(tagId: string): string[] {
   return drift;
 }
 
-export function workerDrift(name: string): string[] {
-  const found = tag(name);
+export async function workerDrift(name: string): Promise<string[]> {
+  const found = await tag(name);
   return found ? buildDrift(found) : [`no Worker named ${name} on Cloudflare`];
 }
 
@@ -341,14 +344,14 @@ export function workerDrift(name: string): string[] {
  * It answers what it left, and nothing when it wrote. Whether the write landed is for reading
  * back, which [apply.ts](apply.ts) does.
  */
-export function writeWorker(name: string): string[] {
-  const found = tag(name);
+export async function writeWorker(name: string): Promise<string[]> {
+  const found = await tag(name);
   if (!found) return [`left: no Worker named ${name} on Cloudflare`];
-  const drift = buildDrift(found);
+  const drift = await buildDrift(found);
   if (!drift.length) return [];
   if (drift.includes(UNCONNECTED)) return [`left: ${name} isn't connected to its repository yet`];
   const node = { NODE_VERSION: { value: nodeMajor, is_secret: false } };
-  cf(
+  await cf(
     "builds",
     "workers",
     "edit",
@@ -385,12 +388,19 @@ export function writeWorker(name: string): string[] {
  */
 const APPS = listOf(object({}, { policies: orNull(listOf(anything)) }));
 
-export function accessDrift(site: Worker): { public: boolean; drift: string[] } {
+export async function accessDrift(site: Worker): Promise<{ public: boolean; drift: string[] }> {
   if (!site.domain)
     return { public: false, drift: [`${site.name} has no domain for Access to cover`] };
   let apps: Read<typeof APPS>;
   try {
-    const listed = cf("zero-trust", "access", "applications", "list", "--domain", site.domain);
+    const listed = await cf(
+      "zero-trust",
+      "access",
+      "applications",
+      "list",
+      "--domain",
+      site.domain,
+    );
     apps = APPS(listed, "cf's Access applications");
   } catch (error) {
     return {

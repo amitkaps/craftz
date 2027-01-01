@@ -28,13 +28,18 @@
  * `--notes` prints the latest release's notes in full. `--timing` prints what the last pull
  * requests took, as [Timing](timing.ts#timing) says.
  *
+ * Every read is over the network, and waiting on them in turn took 17 seconds. So they run side by
+ * side, and one waits only for what it asks with. The longest chain is Cloudflare's, where the
+ * login comes first, then the Worker, then its builds. The login stays ahead of the rest, since
+ * it's what renews an expired token, and only one `cf` should do that.
+ *
  * It needs `gh` logged in, and cf logged in for a site, the version
  * [Which cf runs](settings.ts#which-cf-runs) says. What can't be read is said, and marked `✗`,
  * rather than taken as fine.
  */
 import { accessDrift, cf, cloudflareLogin, workerTag } from "./settings.ts";
-import { pages } from "./github.ts";
-import { OWNER, gh, onMain, type Pkg, VERSIONED, pkgIn } from "./reference.ts";
+import { ghAsync, pagesAsync } from "./github.ts";
+import { OWNER, onMain, type Pkg, VERSIONED, pkgIn } from "./reference.ts";
 import type { Worker } from "./worker.ts";
 import { whyInShort, whyOf } from "./shape.ts";
 import { type Read, anything, listOf, object, orNull, text } from "./readers.ts";
@@ -184,8 +189,8 @@ async function addresses(site: Worker, dev?: string): Promise<Line[]> {
 }
 
 /** Who the site is for, as Access says. */
-function audienceOf(site: Worker): Line {
-  const access = accessDrift(site);
+async function audienceOf(site: Worker): Promise<Line> {
+  const access = await accessDrift(site);
   if (access.drift.length) return { what: "audience", found: access.drift.join("; "), ok: false };
   return {
     what: "audience",
@@ -199,25 +204,30 @@ export async function status(
   pkg: Pkg,
   site?: Worker,
 ): Promise<{ lines: Line[]; build?: string; release?: Release; summary?: string }> {
-  const lines = githubLines(repo);
-  let out: { release?: Release; summary?: string } = {};
-  if (!pkg.private && pkg.name) {
-    lines.push(await npmLine(repo, pkg.name));
-    const release = latestRelease(repo);
-    const read = releaseIn(release);
-    lines.push(read.line);
-    out = { ...(release ? { release } : {}), ...(read.summary ? { summary: read.summary } : {}) };
-  }
-  if (!site) return { lines, ...out };
-  const live = await siteLines(site);
-  return { lines: [...lines, ...live.lines], ...out, ...(live.build ? { build: live.build } : {}) };
+  const [github, published, live] = await Promise.all([
+    githubLines(repo),
+    !pkg.private && pkg.name ? publishedLines(repo, pkg.name) : { lines: [] },
+    site ? siteLines(site) : { lines: [] },
+  ]);
+  return { ...published, ...live, lines: [...github, ...published.lines, ...live.lines] };
+}
+
+// A package's version on npm and its latest release, with the summary that opens its notes.
+async function publishedLines(
+  repo: string,
+  name: string,
+): Promise<{ lines: Line[]; release?: Release; summary?: string }> {
+  const [npm, release] = await Promise.all([npmLine(repo, name), latestRelease(repo)]);
+  const { line, ...read } = releaseIn(release);
+  return { lines: [npm, line], ...read, ...(release ? { release } : {}) };
 }
 
 // The latest run of each workflow on `main`, and how many pull requests are open.
-function githubLines(repo: string): Line[] {
+async function githubLines(repo: string): Promise<Line[]> {
   try {
-    const listed: unknown = JSON.parse(
-      gh(
+    const where = { repo: `${OWNER}/${repo}` };
+    const [listed, open] = await Promise.all([
+      ghAsync([
         "run",
         "list",
         "-R",
@@ -228,10 +238,10 @@ function githubLines(repo: string): Line[] {
         "20",
         "--json",
         "workflowName,conclusion,status,headSha",
-      ),
-    );
-    const runs = listOf(RUN)(listed, "the run list");
-    const open = pages("repos/{repo}/pulls?state=open", anything, { repo: `${OWNER}/${repo}` });
+      ]),
+      pagesAsync("repos/{repo}/pulls?state=open", anything, where),
+    ]);
+    const runs = listOf(RUN)(JSON.parse(listed), "the run list");
     return [...runsIn(runs), { what: "pull requests", found: `${open.length} open`, ok: true }];
   } catch (error) {
     return [
@@ -247,9 +257,12 @@ function githubLines(repo: string): Line[] {
 // What npm serves as latest, next to `main`'s version.
 async function npmLine(repo: string, name: string): Promise<Line> {
   try {
-    const response = await fetch(`https://registry.npmjs.org/${name}/latest`);
+    const [response, file] = await Promise.all([
+      fetch(`https://registry.npmjs.org/${name}/latest`),
+      onMain(repo, "package.json"),
+    ]);
     const latest = response.ok ? VERSIONED(await response.json(), name).version : undefined;
-    const main = pkgIn(onMain(repo, "package.json").text);
+    const main = pkgIn(file.text);
     return npmIn(latest, main.version);
   } catch (error) {
     return { what: "npm", found: `couldn't be read: ${whyOf(error)}`, ok: false };
@@ -258,36 +271,32 @@ async function npmLine(repo: string, name: string): Promise<Line> {
 
 // A site's build, addresses and audience, and its latest build's id.
 async function siteLines(site: Worker): Promise<{ lines: Line[]; build?: string }> {
-  const login = cloudflareLogin();
+  const login = await cloudflareLogin();
   if (login) {
     const build = { what: "build", found: `not read, since ${login}`, ok: false };
     return { lines: [build, ...(await addresses(site))] };
   }
-  const found = workerTag(site.name);
+  const audience = audienceOf(site);
+  const found = await workerTag(site.name);
   if (!found) {
     const build = { what: "build", found: `no Worker named ${site.name} on Cloudflare`, ok: false };
     return { lines: [build, ...(await addresses(site))] };
   }
-  const builds = listOf(BUILD)(cf("builds", "list", "--worker", found.id), "cf's builds");
-  const lines = [
-    buildIn(builds, new Date()),
-    ...(await addresses(site, found.dev)),
-    audienceOf(site),
-  ];
+  const [listed, answered, access] = await Promise.all([
+    cf("builds", "list", "--worker", found.id),
+    addresses(site, found.dev),
+    audience,
+  ]);
+  const builds = listOf(BUILD)(listed, "cf's builds");
+  const lines = [buildIn(builds, new Date()), ...answered, access];
   return builds[0] ? { lines, build: builds[0].build_uuid } : { lines };
 }
 
 // The latest release on GitHub, or none when there isn't one yet.
-function latestRelease(repo: string): Release | undefined {
+async function latestRelease(repo: string): Promise<Release | undefined> {
   try {
-    const json = gh(
-      "release",
-      "view",
-      "-R",
-      `${OWNER}/${repo}`,
-      "--json",
-      "tagName,publishedAt,body",
-    );
+    const fields = ["--json", "tagName,publishedAt,body"];
+    const json = await ghAsync(["release", "view", "-R", `${OWNER}/${repo}`, ...fields]);
     return RELEASE(JSON.parse(json), "the latest release");
   } catch {
     return undefined;
@@ -298,7 +307,7 @@ function latestRelease(repo: string): Release | undefined {
 const LOG = object({ lines: listOf(listOf(anything)) });
 
 /** The lines of a build's log. */
-export function buildLog(uuid: string): string[] {
-  const log = LOG(cf("builds", "logs", uuid), "the build's log");
+export async function buildLog(uuid: string): Promise<string[]> {
+  const log = LOG(await cf("builds", "logs", uuid), "the build's log");
   return log.lines.map(([, line]) => text(line, "a line of the build's log"));
 }

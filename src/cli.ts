@@ -95,8 +95,7 @@ function target(dir: string): Target {
     process.exit(1);
   }
   const pkg = pkgIn(read(join(dir, "package.json")));
-  const site = workerIn(dir);
-  return { repo, pkg, site, noCloudflare: site && cloudflareLogin() };
+  return { repo, pkg, site: workerIn(dir) };
 }
 
 /** @prose
@@ -152,21 +151,25 @@ async function deploy(dir: string, folder: string | undefined): Promise<number> 
 // Prints what's live for a repository, and returns whether anything has failed.
 async function live(dir: string, log: boolean, full: boolean, timed: boolean): Promise<boolean> {
   const { repo, pkg, site } = target(dir);
-  const { lines, build, release, summary } = await status(repo, pkg, site);
+  const took = Promise.all([verifyTook(repo), browserTook(repo)]);
+  const [{ lines, build, release, summary }, noted, browser, times] = await Promise.all([
+    status(repo, pkg, site),
+    took.then(([verified, tested]) => notes(pkg, undefined, verified, tested)),
+    browserOnMain({ repo: `${OWNER}/${repo}` }),
+    timed ? timing(repo) : [],
+  ]);
   const failed = lines.some((line) => !line.ok);
   console.log(failed ? `✗ ${repo}` : `✓ ${repo}`);
   const width = Math.max(...lines.map((line) => line.what.length));
   for (const line of lines) {
     console.log(`    ${line.ok ? "✓" : "✗"} ${line.what.padEnd(width)}  ${line.found}`);
   }
-  for (const message of await notes(pkg, undefined, verifyTook(repo), browserTook(repo)))
+  for (const message of browser ? [...noted, browser] : noted)
     console.log(`    ${finding({ tool: "craftz", level: "note", message })}`);
-  const browser = browserOnMain({ repo: `${OWNER}/${repo}` });
-  if (browser) console.log(`    ${finding({ tool: "craftz", level: "note", message: browser })}`);
   if (full && release) console.log(`\n${release.body.trim()}`);
   else if (summary) console.log(`\n${summary}`);
-  if (log && build) console.log(`\n${buildLog(build).join("\n")}`);
-  if (timed) console.log(`\n${(await timing(repo)).join("\n")}`);
+  if (log && build) console.log(`\n${(await buildLog(build)).join("\n")}`);
+  if (timed) console.log(`\n${times.join("\n")}`);
   return failed;
 }
 
@@ -219,7 +222,8 @@ async function settings(dir: string, checking: boolean, yes: boolean): Promise<b
     console.error("craftz settings needs gh logged in as the owner.");
     process.exit(1);
   }
-  const it = target(dir);
+  const asked = target(dir);
+  const it = { ...asked, noCloudflare: asked.site && (await cloudflareLogin()) };
   let found: Outcome[];
   if (checking) {
     found = await checkSettings(it);

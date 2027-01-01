@@ -325,7 +325,7 @@ function stopOnWorkAfter(branch: string, title: string, found: Found): void {
  *  this one, an open one with the same title, or a new one from `main`. */
 async function branchFor(title: string): Promise<{ branch: string; open: boolean }> {
   // The branches that merged go first, apart from this one, which the steps below decide on.
-  gone({ others: true });
+  await gone({ others: true });
   let branch = output("git", "branch", "--show-current");
   let found = foundFor(branch);
   if (found?.state === "MERGED" && leftBy(found.number, found.headRefOid) === "reused") {

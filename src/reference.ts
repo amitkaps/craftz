@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getAsync } from "./github.ts";
 import { type Reader, anything, flag, listOf, object, recordOf, text } from "./readers.ts";
 
 export const OWNER = "amitkaps";
@@ -79,9 +80,9 @@ export function origin(dir: string): string | undefined {
  */
 /** A file as it is on `main` in the owner's `repo` on GitHub: its text, and the `sha` a write to
  *  it names. */
-export function onMain(repo: string, path: string): { text: string; sha: string } {
-  const answer = gh("api", `repos/${OWNER}/${repo}/contents/${path}?ref=main`);
-  const file = CONTENTS(JSON.parse(answer), `${repo}'s ${path}`);
+export async function onMain(repo: string, path: string): Promise<{ text: string; sha: string }> {
+  const answer = await getAsync(`repos/${OWNER}/${repo}/contents/${path}?ref=main`);
+  const file = CONTENTS(answer, `${repo}'s ${path}`);
   return { text: Buffer.from(file.content, "base64").toString("utf8"), sha: file.sha };
 }
 

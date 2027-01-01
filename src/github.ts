@@ -123,7 +123,30 @@ export function pages<T>(path: string, read: Reader<T>, where: Where = {}, each 
 // about 3.5 seconds at 8, and 2 seconds all at once.
 const sideBySide = atMost(8);
 
-/** `pages`, for reads that can run side by side. They share one limit, and the rest wait. */
+/** What a `gh` command prints, for reads that can run side by side. They share one limit, and the
+ *  rest wait. `call` names the read where it fails. */
+export async function ghAsync(
+  args: string[],
+  where: Where = {},
+  call = `gh ${args.slice(0, 2).join(" ")}`,
+): Promise<string> {
+  try {
+    const { stdout } = await sideBySide(() =>
+      promisify(execFile)("gh", args, { cwd: where.cwd, encoding: "utf8", maxBuffer: MAX_BUFFER }),
+    );
+    return stdout;
+  } catch (error) {
+    throw said(call, error);
+  }
+}
+
+/** One answer of the REST API, read beside others. */
+export async function getAsync(path: string, where: Where = {}): Promise<unknown> {
+  const full = filled(path, where);
+  return JSON.parse(await ghAsync(["api", full], where, `GET ${full}`));
+}
+
+/** `pages`, read beside others. */
 export async function pagesAsync<T>(
   path: string,
   read: Reader<T>,
@@ -131,18 +154,7 @@ export async function pagesAsync<T>(
   each = ".[]",
 ): Promise<T[]> {
   const full = filled(path, where);
-  try {
-    const { stdout } = await sideBySide(() =>
-      promisify(execFile)("gh", listing(full, each), {
-        cwd: where.cwd,
-        encoding: "utf8",
-        maxBuffer: MAX_BUFFER,
-      }),
-    );
-    return parsed(stdout, read, full);
-  } catch (error) {
-    throw said(`GET ${full}`, error);
-  }
+  return parsed(await ghAsync(listing(full, each), where, `GET ${full}`), read, full);
 }
 
 const RAW = object(

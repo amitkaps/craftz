@@ -75,9 +75,9 @@ export async function open(state: State): Promise<void> {
  */
 // The craftz that `main` installs, read from GitHub, since the clone is from before the run. A
 // `main` that can't be read installs none.
-function craftzOnMain(repo: string): string | undefined {
+async function craftzOnMain(repo: string): Promise<string | undefined> {
   try {
-    return depsOf(pkgIn(onMain(repo, "package.json").text))[CRAFTZ];
+    return depsOf(pkgIn((await onMain(repo, "package.json")).text))[CRAFTZ];
   } catch {
     return undefined;
   }
@@ -135,7 +135,7 @@ export async function merge(state: State): Promise<string | undefined> {
     }
     if (pr.mergeStateStatus === "DIRTY") {
       const want = state.moved.find((move) => move.name === CRAFTZ)?.to;
-      if (!want || craftzOnMain(state.repo) !== want) {
+      if (!want || (await craftzOnMain(state.repo)) !== want) {
         return `${url} conflicts with main`;
       }
       const comment = `main already installs craftz ${want}, from another pull request.`;

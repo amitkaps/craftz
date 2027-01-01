@@ -28,7 +28,12 @@ import {
 import { whyInShort } from "./shape.ts";
 
 // A write answers what it left, like a Worker that isn't connected to its repository yet.
-export type Part = { name: string; read: () => Promise<string[]>; write: () => string[] | void };
+type Written = string[] | void;
+export type Part = {
+  name: string;
+  read: () => Promise<string[]>;
+  write: () => Written | Promise<Written>;
+};
 
 /** What a repository is, as its settings depend on it: a package has labels, a site a Worker. */
 export type Target = {
@@ -66,7 +71,7 @@ function parts({ repo, pkg, site, noCloudflare }: Target): Part[] {
       ? [
           {
             name: `${site.name}'s build settings`,
-            read: async () => workerDrift(site.name),
+            read: () => workerDrift(site.name),
             write: () => writeWorker(site.name),
           },
         ]
@@ -114,7 +119,7 @@ export async function settle(all: Part[], wait = 2_000): Promise<Outcome[]> {
     }
     if (!before.length) continue;
     try {
-      const left = part.write() ?? [];
+      const left = (await part.write()) ?? [];
       if (left.length) {
         lines.push(...left.map(says));
         continue;
