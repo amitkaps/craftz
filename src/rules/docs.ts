@@ -5,7 +5,7 @@
  * `docs/` has, that each is in the `nav`, and the shape of the lessons and the plan.
  *
  * Under them are the agents' rules. They check the sections of `AGENTS.md` every repository
- * shares with craftz's, `outline.md` kept out of git, and Claude Code's settings. `pnpm new`
+ * shares with craftz's, agents' worktrees kept out of git, and Claude Code's settings. `pnpm new`
  * writes the first version of each doc from the same text.
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -268,7 +268,6 @@ export const DOCS_RULES: Rule[] = [
 const SECTIONS = ["craftz", "Prose"];
 // A section that was shared once, and that the fix removes from a repository that still has it.
 const RETIRED = ["Outline"];
-const OUTLINE = "outline.md";
 const WORKTREES = ".claude/worktrees";
 // Whether a .gitignore names a root file, as `name` or `/name`.
 const ignores = (text: string, name: string): boolean =>
@@ -338,7 +337,6 @@ export const AGENTS_RULES: Rule[] = [
       },
     },
   },
-  ignoring("docs-outline", OUTLINE, "Written by prose outline"),
   ignoring("docs-worktrees", WORKTREES, "Agents' worktrees"),
   owns("docs-claude", CLAUDE),
 ];

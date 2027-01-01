@@ -12,7 +12,6 @@
     "verify": "vp run --no-bail --log grouped all",
     "ship": "craftz deploy .prose",
     "prose": "prose",
-    "outline": "prose outline",
     "site": "prose build",
     "pr": "craftz pr",
     "gone": "craftz gone",

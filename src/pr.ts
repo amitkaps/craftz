@@ -9,9 +9,7 @@
  * writes the format and the repository's generated files ([What it writes](#what-it-writes)).
  * Then it commits what's changed, with the title as the message, and merges in what the branch lacks from GitHub
  * ([Catching up](#catching-up)).
- * It writes the outline, runs `verify`, pushes, opens the pull request and turns on auto-merge.
- * `verify` checks and doesn't write, so the outline is written here, for the agent working on
- * the branch.
+ * It runs `verify`, pushes, opens the pull request and turns on auto-merge.
  * ([Where it starts](#where-it-starts) says what it does on another branch.)
  *
  * A package's pull request takes one label, `--label <label>`, from the ones its
@@ -36,7 +34,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { type Parsed } from "./args.ts";
-import { gone, pullMain, step, unmerged, writeOutline } from "./gone.ts";
+import { gone, pullMain, step, unmerged } from "./gone.ts";
 import {
   type Check,
   addLabel,
@@ -419,7 +417,6 @@ function verifyAndPush(branch: string, own: boolean, laptop: boolean): { ms: num
   let ms = 0;
   const conflict = verifyCaughtUp(
     () => {
-      writeOutline();
       const started = Date.now();
       const sha = output("git", "rev-parse", "HEAD");
       quietly(["pnpm", "run", "verify"]);
@@ -624,7 +621,6 @@ function mainElsewhere(): string | undefined {
  *
  * Then `--wait` switches to `main` and pulls. In a worktree, `main` is checked out in
  * another, so it switches to `origin/main` instead, detached, and the branch goes either way.
- * Last, it writes `outline.md` from what it's on, as `gone` does ([the outline](gone.ts#the-outline)).
  */
 /** What the wait reads of a pull request. */
 export type State = {
@@ -737,7 +733,6 @@ async function merged(branch: string, number: number, url: string, soon = false)
     pullMain();
   }
   step("git", "branch", "--quiet", "--delete", "--force", branch);
-  writeOutline();
   console.log(
     elsewhere
       ? `Merged, and on origin/main, since main is in ${elsewhere}.`

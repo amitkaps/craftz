@@ -80,7 +80,7 @@ The rule is [Build only what gets used](rules.md#build-only-what-gets-used). `cr
 - **An app that ran only in the browser deployed a Worker.** A private repository started from base for a backend it hadn't built, so every request rendered a page the browser ran anyway. Start a site on the deploy it needs now, and move to an app when there's server code.
 - **A tool that does more than the job brings more than it needs.** Void deploys a folder in one command, on 304 packages, a database toolkit and its own state. It was tried at 1.1.11 and left, since Vite and craftz already do the job.
 - **What every agent reads is `AGENTS.md`.** prose shipped its rules as an agent skill, which took an approval in each workspace and a fallback for agents without skills. One line in `AGENTS.md` does the same.
-- **An import loaded what no agent opened.** `AGENTS.md` imported `outline.md`, 6k tokens in craftz and 20k in a private repository, a site, in every session. 21 sessions that added a chart, a rule or an option found the same files with it loaded, left out or named in a bullet, and none opened it unprompted. The rules were the same, with all 13k tokens read for a change in one part. Name a file an agent can open, and import one only when a run shows it changes what the agent does.
+- **A map was kept current for readers who didn't come.** `AGENTS.md` imported `outline.md`, 6k tokens in craftz and 20k in a private repository, a site, in every session. 21 sessions found the same files with it loaded, left out or named in a bullet. It was then only named, and `pr`, `gone`, `new` and `align` wrote it. Of 18 later sessions, 3 opened it and 7 filtered it out of their searches, so the file, its rule and its script went. Count who opens a file before keeping it current, and import one only when a run shows it changes what the agent does.
 
 ## Try it on the real thing
 
@@ -102,7 +102,6 @@ The rule is [Try it on the real thing](rules.md#try-it-on-the-real-thing). The t
 - **A squash merge hides what it took.** The branch's own commits stay ahead of `main`, so counting them pushed an empty pull request. Whether a branch adds anything is a question about trees. Merge it onto `main`, and see if `main` changes.
 - **The branch decided where a pull request went, not its title.** One change merged inside another's pull request, another carried merged commits again, and a title run from `main` started a second branch. The title decides, from any branch.
 - **A check runs on what will be committed.** align ran `verify` before staging, so git still listed deleted files. prose builds the last commit too, so a doc is missing until it's committed. Commit, or stage, before checking.
-- **A file an agent reads at the start is written at the end.** `outline.md` was written only on the branch, so the next session started from a map without what merged. `gone` and `pr --wait` write it once they're on `main`.
 - **A stand-in for `gh` that read nothing failed on CI alone.** `api` writes each request's body to `gh`'s input, and the test's `gh` answered a `PUT` without reading it. When it exited before the write ended, the write failed, which happened on CI and not on a laptop. A stand-in for a command reads all it's sent, as the command does.
 
 ## Have a way to verify

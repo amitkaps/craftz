@@ -9,7 +9,7 @@ export default {
     functionLoc: { target: 50, over: { 50: 5, 100: 1 } },
     depth: { target: 4, over: { 4: 0 } },
     params: { target: 4, over: { 4: 2 } },
-    fileLoc: { target: 300, over: { 300: 4 } },
+    fileLoc: { target: 300, over: { 300: 3 } },
     cycleImports: { target: 0, over: { 0: 0 } },
     fileImports: { target: 10, over: { 10: 3, 20: 1 } },
   },

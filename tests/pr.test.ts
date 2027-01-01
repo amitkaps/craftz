@@ -3,7 +3,6 @@
  *
  * Holds `craftz pr` and `craftz gone` to what they read from git and the notes config, without
  * running git. The fix that moves a repository onto them is tested too, since it deletes files.
- * Writing the outline runs in a new repository, once with prose installed and once without.
  *
  * The tests that delete branches find a `gh` that fails first on their `PATH`. The real one asked
  * GitHub about a repository that doesn't exist, and a test timed out waiting. The one that runs
@@ -34,7 +33,6 @@ import {
   pullMain,
   restarted,
   unmerged,
-  writeOutline,
   type Tip,
 } from "../src/gone.ts";
 import { joined } from "../src/args.ts";
@@ -149,20 +147,6 @@ test("a branch whose last commit merged is deleted, with or without an upstream"
     { branch: "squashed" },
     { branch: "old", worktree: "/repo moved" },
   ]);
-});
-
-test("the outline is written only where prose is installed", () => {
-  const dir = tmp("craftz-outline-");
-  execFileSync("git", ["init", "--quiet"], { cwd: dir });
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x" }));
-  writeOutline(dir);
-  expect(existsSync(join(dir, "outline.md"))).toBe(false);
-  const bin = join(dir, "node_modules", ".bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "prose"), '#!/bin/sh\necho "# Outline" > outline.md\n');
-  chmodSync(join(bin, "prose"), 0o755);
-  writeOutline(dir);
-  expect(readFileSync(join(dir, "outline.md"), "utf8")).toBe("# Outline\n");
 });
 
 test("the fix runs the commands and deletes the copied scripts", () => {
@@ -925,9 +909,9 @@ test("outside a package, pr verifies with main merged in, posts nothing, and end
 
 test("pr writes the format and the generated files, and leaves the lint fixes to fix", () => {
   expect(writeSteps("vp check --fix")).toEqual([["pnpm", "exec", "vp", "fmt"]]);
-  expect(writeSteps("vp check --fix && pnpm run outline && pnpm run rules-index")).toEqual([
+  expect(writeSteps("vp check --fix && pnpm run paths && pnpm run rules-index")).toEqual([
     ["pnpm", "exec", "vp", "fmt"],
-    ["pnpm", "run", "outline"],
+    ["pnpm", "run", "paths"],
     ["pnpm", "run", "rules-index"],
   ]);
   // SvelteKit's starts with a variable for the lint, which the format doesn't need.

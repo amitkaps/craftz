@@ -186,7 +186,7 @@ Every repository uses these names, so a script means the same everywhere. Run th
 - [`scripts-fix`]{#scripts-fix}: on Vite+, `fix` is `vp check --fix`, then any of the repository's own generators, each as `pnpm run <script>`. A file a generator writes is committed, and `verify` only checks that it's current, so `pr` runs the generators before it commits, after `vp fmt`. On SvelteKit, `vp check --fix` starts with [`scripts-check`](#scripts-check)'s variable, since it lints with types too. The fix writes that step and keeps each generator after it.
 - [`scripts-one-checker`]{#scripts-one-checker}: on Vite+, there are no `lint` or `fmt` scripts, and a framework adds no second formatter or linter. `check` and `fix` cover both.
 - [`scripts-verify`]{#scripts-verify}: on Vite+, `verify` is exactly `vp run --no-bail --log grouped all`. `all` is a task in `vite.config.ts` that depends on `checked`, and on `tested`, `built` and `site` where there are any, and they run side by side. `checked`, `tested` and `built` are the cached tasks for `check`, `test` and `build`. What they read is the working tree, so a run with it unchanged replays them. Vite+ passes a cached task only the variables its cache names, so `checked` names `CRAFTZ_PACKED`, which a candidate run sets, even where a repository caches it its own way. A package's `site` stays uncached, since `prose build` publishes the last commit, which the cache can't see. To add a step, name its script in `all`'s `dependsOn`. A step that needs another first is a task named for its place, since a task can't share a script's name, with `dependsOn: ["built"]` or `["tested"]`. `--no-bail` runs every step to its end when one fails, so one run shows each failure, and each step that passed is cached. Without it, the first failure stopped the rest, and a second showed only once the first was fixed. The fix writes the shared tasks and their caches.
-- [`scripts-prose`]{#scripts-prose}: `prose` is exactly `prose`, so `pnpm prose build` works, and `outline` is exactly `prose outline`.
+- [`scripts-prose`]{#scripts-prose}: `prose` is exactly `prose`, so `pnpm prose build` works. No `outline` script, since `pnpm prose outline` prints it. The fix removes one.
 - [`scripts-preview`]{#scripts-preview}: a site's `preview` is the reference's, and a SvelteKit site's starts with [`scripts-sveltekit`](#scripts-sveltekit)'s variable. A package has none.
 - [`scripts-pr`]{#scripts-pr}: `pr` is `craftz pr`, with no `scripts/pr.ts`. `pnpm pr --help` says what it does.
 - [`scripts-gone`]{#scripts-gone}: `gone` is `craftz gone`, with no `scripts/gone.ts`. It deletes each local branch that merged.
@@ -208,7 +208,6 @@ What each name does:
 | `verify` | `vp run --no-bail --log grouped all`, which runs `check`, `test`, `build` and `site` side by side |
 | `ship` | uploads what `verify` built, as `craftz deploy .prose` |
 | `prose` | reads the repository as a document: `prose`, so `pnpm prose build` works |
-| `outline` | writes `outline.md` for agents: `prose outline` |
 | `site` | a package's site, which `vp pack` doesn't build, like `prose build` or `pagez build` |
 | `pr` | opens a pull request that merges itself once CI passes |
 | `gone` | deletes the local branches that merged |
@@ -358,7 +357,6 @@ A package's site is `prose build`, the repository read as a document. Docs are p
 ### Agents
 
 - [`docs-agents`]{#docs-agents}: every `AGENTS.md` opens with [the reference's](../reference/AGENTS.md) two sections, word for word, and `CLAUDE.md` holds only `@AGENTS.md`.
-- [`docs-outline`]{#docs-outline}: `.gitignore` lists `outline.md`, which `pnpm outline`, `pr` and `gone` write, so two pull requests don't conflict on it. The fix adds it.
 - [`docs-worktrees`]{#docs-worktrees}: `.gitignore` lists `.claude/worktrees`, where Claude Code's agents work in a worktree of the repository, so `git status` and the stop hook's untracked-files check don't see another change's files. The fix adds it.
 - [`docs-claude`]{#docs-claude}: every repository has the reference's [.claude/settings.json](../reference/.claude/settings.json) and its hooks, [session-start.sh](../reference/.claude/hooks/session-start.sh) and [suggest-clear.sh](../reference/.claude/hooks/suggest-clear.sh), word for word. Its `attribution` is `false`, since `pr` writes each commit with the title alone, so Claude Code's lines for a commit have nowhere to go. The fix writes them whole.
 
