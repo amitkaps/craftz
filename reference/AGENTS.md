@@ -1,10 +1,10 @@
 # AGENTS.md
 
-The sections every repository's `AGENTS.md` has, word for word. The rest of the file is the repository's own.
+The sections every repository's `AGENTS.md` has, word for word. The rest of the file is the repository's own. A bullet that opens with "In a package" or "In a repository that isn't a package" goes only to that kind.
 
 ## craftz
 
-This repository follows [craftz's rules](https://craftz.amitkaps.com/docs/rules.md). Before writing a command or a test, or changing the toolchain, scripts, versions, CI or deploys, run `pnpm craftz rules <part>` for the part you touch. Each part prints followed by `practice`, the rules for any change. `pnpm craftz check` names each rule this repository has drifted from, by id. craftz sets the shared core, which is what a rule names, like the shared tools' versions and settings. A rule changes in craftz, never here alone. The rest is yours to add to, like its libraries and its own lint rules, plugins, ignore patterns, scripts and workflows. Each part's **Yours.** line says what's yours in it. `pnpm craftz upgrade` brings a new release, and `pnpm craftz fix` writes what can be automated. Where a tool blocks a rule, add a hold in `craftz.config.ts` with its reason, as `pnpm craftz rules holds` says.
+This repository follows [craftz's rules](https://craftz.amitkaps.com/docs/rules.md). Before writing a command or a test, or changing the toolchain, scripts, versions, CI or deploys, run `pnpm craftz rules <part>` for the part you touch. `pnpm craftz check` names each rule this repository has drifted from, by id. craftz sets the shared core, which is what a rule names, like the shared tools' versions and settings. A rule changes in craftz, never here alone. The rest is yours to add to, like its libraries and its own lint rules, plugins, ignore patterns, scripts and workflows. Each part's **Yours.** line says what's yours in it. `pnpm craftz upgrade` brings a new release, and `pnpm craftz fix` writes what can be automated. Where a tool blocks a rule, add a hold in `craftz.config.ts` with its reason, as `pnpm craftz rules holds` says.
 
 Read these before writing code. `pnpm craftz rules practice` says why for each.
 

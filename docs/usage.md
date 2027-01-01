@@ -28,15 +28,15 @@ In a terminal, `help` and `rules` show their Markdown in colour, without its mar
 
 ## Reading the rules
 
-- [`craftz rules [<id>|<part>]`]{#rules}: prints every rule, or one by its id, or one part with `Practice`, from the installed version.
+- [`craftz rules [<id>|<part>]`]{#rules}: prints every rule, or one by its id, or one part, from the installed version.
 
 ```sh
 pnpm craftz rules                 # every rule
 pnpm craftz rules scripts-verify  # one rule, with its address
-pnpm craftz rules scripts         # one part, then the page's opening and Practice
+pnpm craftz rules scripts         # one part, then the page's opening
 ```
 
-`craftz rules` prints [the rules](rules.md) from the installed version, so a repository reads the rules it's checked against, and nothing is fetched. Its links lead to the site, so they work outside the repository. A finding names its rule by id, so `craftz rules <id>` prints the rule it drifted from. A part is a second-level heading of the rules, named by its first word in lower case. It prints before the page's opening and `Practice`, so its rules come first. It costs less than half of the whole, so an agent reads the part it works in.
+`craftz rules` prints [the rules](rules.md) from the installed version, so a repository reads the rules it's checked against, and nothing is fetched. Its links lead to the site, so they work outside the repository. A finding names its rule by id, so `craftz rules <id>` prints the rule it drifted from. A part is a second-level heading of the rules, named by its first word in lower case. It prints before the page's opening, so its rules come first, and ends by naming `craftz rules practice`, the rules for any change. An agent reads only the part it works in.
 
 ## Looking at a page
 

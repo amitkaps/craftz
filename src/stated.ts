@@ -147,8 +147,8 @@ export const partNames = (markdown?: string): string[] => parts(markdown).map(sh
 
 /** One part of the rules, as `craftz rules <part>` prints it, or one section under a part, named
  *  by its heading's id, like `holds`. It comes first, since an agent may read only the top. The
- *  page's opening follows, which says what's a repository's own, then `Practice`, since it holds
- *  for any work. `undefined` when no part or section has that name. */
+ *  page's opening follows, which says what's a repository's own, then a line naming `Practice`,
+ *  whose principles every `AGENTS.md` already gives in a line each. `undefined` when no part or section has that name. */
 export function printedPart(name: string, markdown = doc(), site = SITE): string | undefined {
   const tree = parse(markdown);
   const all = headings(tree).filter((h) => h.depth > 1);
@@ -166,7 +166,10 @@ export function printedPart(name: string, markdown = doc(), site = SITE): string
   if (!found) return undefined;
   const opening = parts[0] ? markdown.slice(0, tree.start(parts[0].node)) : "";
   const practice = parts.find((h) => h.label === "Practice");
-  const after = practice && practice !== found ? slice(practice) : "";
+  const after =
+    practice && practice !== found
+      ? "The rules for any change are in `pnpm craftz rules practice`."
+      : "";
   const sections = [slice(found), opening, after].map((it) => it.trimEnd()).filter(Boolean);
   return printed(`${sections.join("\n\n")}\n`, site);
 }

@@ -76,11 +76,11 @@ test("a part is its second-level heading", () => {
   expect(parts("## Scripts\n\n### The editor\n\n```md\n## An example\n```\n")).toEqual(["Scripts"]);
 });
 
-test("a part is read by its first word, with Practice after it", () => {
+test("a part is read by its first word, and names Practice rather than printing it", () => {
   const doc = "## Scripts\n\nA [link](x.md).\n\n### Sub\n\n## Holds\n\nH\n\n## Practice\n\nP\n";
   const site = "https://example.com/rules.md";
   expect(printedPart("scripts", doc, site)).toBe(
-    "## Scripts\n\nA [link](https://example.com/x.md).\n\n### Sub\n\n## Practice\n\nP\n",
+    "## Scripts\n\nA [link](https://example.com/x.md).\n\n### Sub\n\nThe rules for any change are in `pnpm craftz rules practice`.\n",
   );
   expect(printedPart("PRACTICE", doc, site)).toBe("## Practice\n\nP\n");
   expect(printedPart("nope", doc, site)).toBeUndefined();
@@ -91,10 +91,10 @@ test("a part prints before the page's opening, and a section is read by its head
     "# Rules\n\nOpening.\n\n## Tools\n\nT\n\n### Holds\n\nH\n\n### Next\n\nN\n\n## Practice\n\nP\n";
   const site = "https://example.com/rules.md";
   expect(printedPart("tools", doc, site)).toMatch(
-    /^## Tools\n[^]*\n# Rules\n\nOpening\.\n\n## Practice/,
+    /^## Tools\n[^]*\n# Rules\n\nOpening\.\n\nThe rules for any change/,
   );
   expect(printedPart("holds", doc, site)).toBe(
-    "### Holds\n\nH\n\n# Rules\n\nOpening.\n\n## Practice\n\nP\n",
+    "### Holds\n\nH\n\n# Rules\n\nOpening.\n\nThe rules for any change are in `pnpm craftz rules practice`.\n",
   );
 });
 
@@ -132,7 +132,9 @@ test("a renamed id maps an id no rule has to a rule a repository can hold", () =
 test("every part of the shipped rules has its own name", () => {
   const names = partNames();
   expect(new Set(names).size).toBe(names.length);
-  for (const name of names) expect(printedPart(name), name).toContain("## Practice");
+  for (const name of names.filter((it) => it !== "practice")) {
+    expect(printedPart(name), name).toMatch(/`pnpm craftz rules practice`\.\n$/);
+  }
 });
 
 test("AGENTS.md names the parts the rules have, and no other", () => {
@@ -1075,16 +1077,52 @@ test("an AGENTS.md that still has the Outline section is told to drop it, and th
   const dir = tmp("craftz-retired-");
   const file = join(dir, "AGENTS.md");
   const rule = RULES.find((r) => r.id === "docs-agents");
+  writeFileSync(join(dir, "package.json"), "{}");
   const ours = readFileSync(join(here, "AGENTS.md"), "utf8");
   writeFileSync(file, `${ours}\n## Outline\n\nEvery file.\n\n@outline.md\n`);
+  if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+  writeFileSync(file, `${readFileSync(file, "utf8")}\n## Outline\n\n@outline.md\n`);
   const check = () =>
     rule?.check({
+      pkg: {},
       files: { "AGENTS.md": readFileSync(file, "utf8"), "CLAUDE.md": "@AGENTS.md" },
     } as unknown as Repo)?.drift;
   expect(check()).toEqual(["Outline section, which craftz no longer shares"]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
   expect(readFileSync(file, "utf8")).not.toContain("@outline.md");
   expect(check()).toEqual([]);
+});
+
+test("an AGENTS.md has the pull request steps for what it is, a package or not", () => {
+  const rule = RULES.find((r) => r.id === "docs-agents");
+  const PACKAGE = "- In a package, ";
+  const OTHER = "- In a repository that isn't a package, ";
+  const reference = readFileSync(join(here, "AGENTS.md"), "utf8");
+  for (const [pkg, has, lacks] of [
+    [{}, PACKAGE, OTHER],
+    [{ private: true }, OTHER, PACKAGE],
+  ] as const) {
+    const dir = tmp("craftz-agents-");
+    const file = join(dir, "AGENTS.md");
+    const check = () =>
+      rule?.check({
+        pkg,
+        files: { "AGENTS.md": readFileSync(file, "utf8"), "CLAUDE.md": "@AGENTS.md" },
+      } as unknown as Repo)?.drift;
+    writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
+    writeFileSync(file, reference);
+    // The reference has both, so a repository that copies it whole has one too many.
+    expect(reference).toContain(`\n${has}`);
+    expect(reference).toContain(`\n${lacks}`);
+    expect(check()).toEqual(["craftz section differs from craftz's"]);
+    if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+    const fixed = readFileSync(file, "utf8");
+    expect(fixed).toContain(`\n${has}`);
+    expect(fixed).not.toContain(`\n${lacks}`);
+    expect(check()).toEqual([]);
+    if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
+    expect(readFileSync(file, "utf8")).toBe(fixed);
+  }
 });
 
 test("each step in the plan's Next is a task, and the fix turns a numbered step into one", () => {

@@ -46,7 +46,7 @@ It needs the Node that `engines` in its `package.json` names, the Node it's buil
 pnpm craftz check                 # what's out of line
 pnpm craftz fix                   # fix what can be fixed
 pnpm craftz rules scripts-verify  # what one rule asks, and why
-pnpm craftz rules scripts         # the Scripts part, and Practice
+pnpm craftz rules scripts         # the Scripts part
 ```
 
 To start a repository instead, run `pnpm dlx @amitkaps/craftz new`. To move to a new craftz, add it again at `@latest` and run `pnpm craftz fix`, as [its usage](docs/usage.md#moving-to-a-new-craftz) says.
