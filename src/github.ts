@@ -9,6 +9,10 @@
  * A Claude Code session in the cloud reaches GitHub through a proxy that refuses GraphQL with a
  * 403, and `gh pr view`, `list`, `create` and `merge` all use it.
  *
+ * GraphQL can read in one query what takes REST many, like 30 pull requests with their commits.
+ * That alone doesn't earn it a place. A read would need its REST version too, for the cloud, and
+ * a laptop would seldom run that one, so it could break unseen. GraphQL is for what REST can't do.
+ *
  * Auto-merge is the one thing REST can't do. GitHub offers it only through GraphQL. The cloud's
  * proxy adds a route of its own, `PUT /pulls/{n}/ccr/auto_merge`. Real GitHub answers that with a
  * 404, so `autoMerge` tries it first and falls back to `gh pr merge --auto`, which a laptop can
@@ -20,6 +24,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { valueIn } from "./shape.ts";
+import { atMost } from "./side.ts";
 import {
   type Read,
   type Reader,
@@ -113,7 +118,12 @@ export function pages<T>(path: string, read: Reader<T>, where: Where = {}, each 
   }
 }
 
-/** `pages`, for reads that can run side by side. */
+// GitHub refuses a read with a 429 when too many of one repository's are in progress. In trials of
+// 60 commit reads, 30 at once were refused now and then, and 8 or 12 never were. Thirty reads take
+// about 3.5 seconds at 8, and 2 seconds all at once.
+const sideBySide = atMost(8);
+
+/** `pages`, for reads that can run side by side. They share one limit, and the rest wait. */
 export async function pagesAsync<T>(
   path: string,
   read: Reader<T>,
@@ -122,11 +132,13 @@ export async function pagesAsync<T>(
 ): Promise<T[]> {
   const full = filled(path, where);
   try {
-    const { stdout } = await promisify(execFile)("gh", listing(full, each), {
-      cwd: where.cwd,
-      encoding: "utf8",
-      maxBuffer: MAX_BUFFER,
-    });
+    const { stdout } = await sideBySide(() =>
+      promisify(execFile)("gh", listing(full, each), {
+        cwd: where.cwd,
+        encoding: "utf8",
+        maxBuffer: MAX_BUFFER,
+      }),
+    );
     return parsed(stdout, read, full);
   } catch (error) {
     throw said(`GET ${full}`, error);
