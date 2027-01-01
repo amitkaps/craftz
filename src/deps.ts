@@ -23,6 +23,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { type Reader, flag, listOf, object, recordOf, text } from "./readers.ts";
 
 /** A package in `pnpm ls --json`'s tree. A package already printed is `deduped`, without its
  *  dependencies. */
@@ -32,6 +33,13 @@ export type Node = {
   deduped?: boolean;
   dependencies?: Record<string, Node>;
 };
+
+const TREE: Reader<Record<string, Node>> = recordOf((value, at) => NODE(value, at));
+const NODE: Reader<Node> = object(
+  {},
+  { version: text, path: text, deduped: flag, dependencies: TREE },
+);
+const LISTED = listOf(object({}, { dependencies: TREE, devDependencies: TREE }));
 
 type Part = { packages: number; bytes: number };
 
@@ -162,13 +170,14 @@ export function deps(dir: string): number {
   }
   // pnpm's tree names real paths, as on macOS, where /tmp is /private/tmp.
   const store = realpathSync(join(dir, "node_modules", ".pnpm"));
-  const [tree] = JSON.parse(
+  const listed: unknown = JSON.parse(
     execFileSync("pnpm", ["ls", "--depth", "Infinity", "--json"], {
       cwd: dir,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
     }),
-  ) as { dependencies?: Record<string, Node>; devDependencies?: Record<string, Node> }[];
+  );
+  const [tree] = LISTED(listed, "pnpm's tree");
   const sizes = new Map(
     readdirSync(store, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && entry.name !== "node_modules")

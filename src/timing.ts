@@ -9,6 +9,7 @@ import { stripVTControlCharacters } from "node:util";
 import { pagesAsync, api } from "./github.ts";
 import { took } from "./pr.ts";
 import { OWNER, gh } from "./reference.ts";
+import { type Read, anything, listOf, number, object, orNull, text } from "./readers.ts";
 
 /** How long `verify` took on CI and the job it ran in, and the step that ended last in `verify`,
  *  with how far in it ended. */
@@ -39,7 +40,7 @@ export function slowestIn(log: string, start: string): Verified["slowest"] {
 
 // The id of a workflow's latest run that passed, on pull requests only when `event` says so.
 function latestPassing(repo: string, workflow: string, event?: string): number | undefined {
-  const [run] = JSON.parse(
+  const listed: unknown = JSON.parse(
     gh(
       "run",
       "list",
@@ -55,16 +56,20 @@ function latestPassing(repo: string, workflow: string, event?: string): number |
       "--json",
       "databaseId",
     ),
-  ) as { databaseId: number }[];
-  return run?.databaseId;
+  );
+  return listOf(object({ databaseId: number }))(listed, "the run list")[0]?.databaseId;
 }
 
-type Step = { name: string; started_at: string; completed_at: string };
-type Job = { id: number; started_at: string; completed_at: string; steps: Step[] };
+const SPAN = { started_at: text, completed_at: text };
+const JOB = object({ id: number, ...SPAN, steps: listOf(object({ name: text, ...SPAN })) });
+type Job = Read<typeof JOB>;
 
 // The jobs of a run.
 const jobsOf = (repo: string, id: number): Job[] =>
-  (JSON.parse(gh("api", `repos/${OWNER}/${repo}/actions/runs/${id}/jobs`)) as { jobs: Job[] }).jobs;
+  object({ jobs: listOf(JOB) })(
+    JSON.parse(gh("api", `repos/${OWNER}/${repo}/actions/runs/${id}/jobs`)),
+    `run ${id}`,
+  ).jobs;
 
 const secondsOf = (span: { started_at: string; completed_at: string }): number =>
   Math.round((Date.parse(span.completed_at) - Date.parse(span.started_at)) / 1000);
@@ -148,13 +153,15 @@ export type Merged = {
   commits: { oid: string; committedDate: string; parents: number }[];
 };
 /** A workflow run on a pull request, as `gh run list` gives it. */
-export type PrRun = {
-  workflowName: string;
-  headSha: string;
-  conclusion: string;
-  startedAt: string;
-  updatedAt: string;
+const PR_RUN = {
+  workflowName: text,
+  headSha: text,
+  conclusion: text,
+  startedAt: text,
+  updatedAt: text,
 };
+const PR_RUNS = listOf(object({ ...PR_RUN, databaseId: number }));
+export type PrRun = { [K in keyof typeof PR_RUN]: string };
 
 const SLOW = 5 * 60_000;
 const at = (iso: string): number => Date.parse(iso);
@@ -214,7 +221,12 @@ export function timingIn(prs: Merged[], runs: PrRun[]): string[] {
 }
 
 /** A step of a job on CI, as REST gives it. */
-export type JobStep = { name: string; started_at: string | null; completed_at: string | null };
+const JOB_STEP = object({
+  name: text,
+  started_at: orNull(text),
+  completed_at: orNull(text),
+});
+export type JobStep = Read<typeof JOB_STEP>;
 /** A passing run's jobs, with the name of the workflow it belongs to. */
 export type RunSteps = { workflow: string; steps: JobStep[] };
 
@@ -251,8 +263,12 @@ export function stepsIn(runs: RunSteps[]): string[] {
     : [];
 }
 
-type Closed = { number: number; created_at: string; merged_at: string | null };
-type Commit = { sha: string; commit: { committer: { date: string } }; parents: unknown[] };
+const CLOSED = listOf(object({ number, created_at: text, merged_at: orNull(text) }));
+const COMMIT = object({
+  sha: text,
+  commit: object({ committer: object({ date: text }) }),
+  parents: listOf(anything),
+});
 
 type Where = { repo: string };
 
@@ -264,8 +280,8 @@ async function mergedPrs(where: Where): Promise<Merged[]> {
     "repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100",
     undefined,
     where,
-  ) as Closed[];
-  const merged = closed
+  );
+  const merged = CLOSED(closed, "the closed pull requests")
     .filter((pr) => pr.merged_at)
     .slice(0, 30)
     .reverse();
@@ -275,7 +291,7 @@ async function mergedPrs(where: Where): Promise<Merged[]> {
       createdAt: pr.created_at,
       mergedAt: pr.merged_at ?? "",
       commits: (
-        await pagesAsync<Commit>(`repos/{repo}/pulls/${pr.number}/commits?per_page=100`, where)
+        await pagesAsync(`repos/{repo}/pulls/${pr.number}/commits?per_page=100`, COMMIT, where)
       ).map((c) => ({
         oid: c.sha,
         committedDate: c.commit.committer.date,
@@ -295,8 +311,9 @@ function passingSteps(runs: (PrRun & { databaseId: number })[], where: Where): P
   return Promise.all(
     [...latest].flatMap(([workflow, ids]) =>
       ids.map(async (id): Promise<RunSteps> => {
-        const jobs = await pagesAsync<{ steps: JobStep[] }>(
+        const jobs = await pagesAsync(
           `repos/{repo}/actions/runs/${id}/jobs?per_page=100`,
+          object({ steps: listOf(JOB_STEP) }),
           where,
           ".jobs[]",
         );
@@ -310,7 +327,7 @@ function passingSteps(runs: (PrRun & { databaseId: number })[], where: Where): P
 export async function timing(repo: string): Promise<string[]> {
   const where = { repo: `${OWNER}/${repo}` };
   const prs = await mergedPrs(where);
-  const runs = JSON.parse(
+  const listed: unknown = JSON.parse(
     gh(
       "run",
       "list",
@@ -323,6 +340,7 @@ export async function timing(repo: string): Promise<string[]> {
       "--json",
       "workflowName,headSha,conclusion,startedAt,updatedAt,databaseId",
     ),
-  ) as (PrRun & { databaseId: number })[];
+  );
+  const runs = PR_RUNS(listed, "the run list");
   return [...timingIn(prs, runs), ...stepsIn(await passingSteps(runs, where))];
 }

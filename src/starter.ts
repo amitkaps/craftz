@@ -22,12 +22,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Shape, fixFiles, listed, shipping } from "./rules.ts";
-import { CRAFTZ, OWNER, VERSIONS, here, root } from "./reference.ts";
+import { CRAFTZ, OWNER, VERSIONS, here, root, standard } from "./reference.ts";
 import { runBlock } from "./edit.ts";
-import { type Config, RULED, written } from "./ruled.ts";
+import { FMT, UNTESTED, written } from "./ruled.ts";
 import { DEPARTURES, departuresText } from "./departures.ts";
 import { NONE } from "./record.ts";
-import { type FormatConfig, format } from "vite-plus/fmt";
+import { format } from "vite-plus/fmt";
 
 /** What `new` starts: the axes it reads, with the repository's visibility and the site's audience. */
 export type Start = Shape & { private: boolean; internal: boolean };
@@ -39,21 +39,15 @@ export type NewRepo = { name: string; description: string; start: Start };
 const read = (file: string): string => readFileSync(join(here, file), "utf8");
 const own = (file: string): string => readFileSync(join(root, file), "utf8");
 
-type Pkg = {
-  scripts: Record<string, string>;
-  devDependencies: Record<string, string>;
-};
-const reference = JSON.parse(read("package.json")) as Pkg;
-
 const npm = (tool: string): string => {
   const version = VERSIONS[tool];
   if (!version) throw new Error(`the reference names no version for ${tool}`);
   return version;
 };
 const ours = (...tools: string[]) =>
-  Object.fromEntries(tools.map((tool) => [tool, reference.devDependencies[tool]]));
+  Object.fromEntries(tools.map((tool) => [tool, standard.devDependencies?.[tool]]));
 const scripts = (...names: string[]) =>
-  Object.fromEntries(names.map((script) => [script, reference.scripts[script]]));
+  Object.fromEntries(names.map((script) => [script, standard.scripts?.[script]]));
 const devDependencies = (): Record<string, string | undefined> => ({
   "@amitkaps/craftz": npm(CRAFTZ),
   "@amitkaps/prose": npm("@amitkaps/prose"),
@@ -186,7 +180,7 @@ ${[...(shape.package ? [pack] : []), runBlock(verified(shape))].join("\n")}
   test: {
     expect: { requireAssertions: true },
     include: ["tests/**/*.test.ts"],
-    exclude: ${written((RULED["test"] as Config)["exclude"])},
+    exclude: ${written(UNTESTED)},
   },
 });
 `;
@@ -321,13 +315,12 @@ export async function write(dir: string, repo: NewRepo): Promise<void> {
   fixFiles(dir, here);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
   // Formatted as `vp fmt` formats it, with the rules' options, so the repository starts out formatted.
-  const fmt = RULED["fmt"] as FormatConfig;
   const formatted = readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.(json|ts|md|ya?ml|html)$/.test(file))
     .map(async (file) => {
       const path = join(dir, file);
       const text = readFileSync(path, "utf8");
-      const { code, errors } = await format(file, text, fmt);
+      const { code, errors } = await format(file, text, FMT);
       if (errors.length) throw new Error(`${file} doesn't format: ${errors[0]?.message}`);
       if (code !== text) writeFileSync(path, code);
     });

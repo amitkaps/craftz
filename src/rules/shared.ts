@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Pkg, here, read, readJson, readPkg, versionsIn } from "../reference.ts";
 import type { Finding, Repo, Rule } from "../types.ts";
+import { anything, recordOf } from "../readers.ts";
 
 export const drifted = (drift: string[]): Finding => ({ drift });
 
@@ -52,8 +53,11 @@ export function editFile(file: string, edit: (text: string) => string): void {
 }
 
 export type Json = Record<string, unknown>;
+const JSON_FILE = recordOf(anything);
 export const recommended = (json: Json): string[] =>
-  Array.isArray(json.recommendations) ? (json.recommendations as string[]) : [];
+  Array.isArray(json.recommendations)
+    ? json.recommendations.filter((it) => typeof it === "string")
+    : [];
 
 /** @prose
  * # Files craftz owns
@@ -81,8 +85,8 @@ export function owned(file: string, axes: Axes, std: string): string {
   if (RELEASE_FILES.includes(file)) return read(join(std, "package", file));
   const text = read(join(std, file));
   if (!EDITOR.includes(file) || !axes.svelte) return text;
-  const ours = JSON.parse(text) as Json;
-  const adds = readJson(join(std, "svelte", file)) as Json;
+  const ours = JSON_FILE(JSON.parse(text), file);
+  const adds = JSON_FILE(readJson(join(std, "svelte", file)), `svelte/${file}`);
   const merged = file.endsWith("extensions.json")
     ? { recommendations: [...recommended(ours), ...recommended(adds)] }
     : { ...ours, ...adds };

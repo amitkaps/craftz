@@ -14,14 +14,22 @@
  * A release under a day old is listed too. pnpm's one-day wait applies to what a person takes, and
  * the line says what npm has. A tool that couldn't be compared is named, and never skipped quietly.
  */
-import type { Pkg } from "./reference.ts";
+import { type Pkg, VERSIONED } from "./reference.ts";
+import { type Reader, anything, listOf, object, recordOf, text } from "./readers.ts";
 
 /** The tools `pnpm outdated` lists that `pnpm bump` never updates, since `heldTools` lists them. */
 export const HELD_BY_HAND = ["node", "pnpm"];
 
+/** What `pnpm outdated --format json` prints, by package. */
+export const OUTDATED: Reader<Record<string, { current: string; latest: string }>> = recordOf(
+  object({ current: text, latest: text }),
+);
+
 /** The newest version of a tool, or `undefined` when it couldn't be read. `node` is the newest
  *  LTS release from nodejs.org, and any other name is npm's `latest` tag. */
 export type Latest = (name: string) => Promise<string | undefined>;
+
+const NODE_RELEASES = listOf(object({ version: text, lts: anything }));
 
 const fetchJson = async (url: string): Promise<unknown> => {
   const response = await fetch(url);
@@ -32,14 +40,13 @@ const fetchJson = async (url: string): Promise<unknown> => {
 export const fromRegistries: Latest = async (name) => {
   try {
     if (name === "node") {
-      const releases = (await fetchJson("https://nodejs.org/dist/index.json")) as {
-        version: string;
-        lts: string | false;
-      }[];
-      return releases.find((it) => it.lts)?.version.replace(/^v/, "");
+      const index = "https://nodejs.org/dist/index.json";
+      return NODE_RELEASES(await fetchJson(index), index)
+        .find((it) => it.lts)
+        ?.version.replace(/^v/, "");
     }
-    return ((await fetchJson(`https://registry.npmjs.org/${name}/latest`)) as { version: string })
-      .version;
+    const latest = `https://registry.npmjs.org/${name}/latest`;
+    return VERSIONED(await fetchJson(latest), latest).version;
   } catch {
     return undefined;
   }

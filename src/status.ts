@@ -34,22 +34,24 @@
  */
 import { accessDrift, cf, cloudflareLogin, workerTag } from "./settings.ts";
 import { pages } from "./github.ts";
-import { OWNER, gh, onMain, type Pkg } from "./reference.ts";
+import { OWNER, gh, onMain, type Pkg, VERSIONED, pkgIn } from "./reference.ts";
 import type { Worker } from "./worker.ts";
 import { whyInShort, whyOf } from "./shape.ts";
+import { type Read, anything, listOf, object, orNull, text } from "./readers.ts";
 
 /** One line of the status: what it is, what was found, and whether it's fine. */
 export type Line = { what: string; found: string; ok: boolean };
 
-type Run = { workflowName: string; conclusion: string; status: string; headSha: string };
-type Release = { tagName: string; publishedAt: string; body: string };
-type Build = {
-  build_uuid: string;
-  status: string;
-  build_outcome: string | null;
-  created_on: string;
-  build_trigger_metadata?: { commit_hash?: string; deploy_command?: string };
-};
+const RUN = object({ workflowName: text, conclusion: text, status: text, headSha: text });
+type Run = Read<typeof RUN>;
+const RELEASE = object({ tagName: text, publishedAt: text, body: text });
+type Release = Read<typeof RELEASE>;
+const TRIGGER = object({}, { commit_hash: text, deploy_command: text });
+const BUILD = object(
+  { build_uuid: text, status: text, build_outcome: orNull(text), created_on: text },
+  { build_trigger_metadata: TRIGGER },
+);
+type Build = Read<typeof BUILD>;
 
 const short = (sha = ""): string => sha.slice(0, 7);
 
@@ -214,7 +216,7 @@ export async function status(
 // The latest run of each workflow on `main`, and how many pull requests are open.
 function githubLines(repo: string): Line[] {
   try {
-    const runs = JSON.parse(
+    const listed: unknown = JSON.parse(
       gh(
         "run",
         "list",
@@ -227,8 +229,9 @@ function githubLines(repo: string): Line[] {
         "--json",
         "workflowName,conclusion,status,headSha",
       ),
-    ) as Run[];
-    const open = pages<unknown>("repos/{repo}/pulls?state=open", { repo: `${OWNER}/${repo}` });
+    );
+    const runs = listOf(RUN)(listed, "the run list");
+    const open = pages("repos/{repo}/pulls?state=open", anything, { repo: `${OWNER}/${repo}` });
     return [...runsIn(runs), { what: "pull requests", found: `${open.length} open`, ok: true }];
   } catch (error) {
     return [
@@ -245,10 +248,8 @@ function githubLines(repo: string): Line[] {
 async function npmLine(repo: string, name: string): Promise<Line> {
   try {
     const response = await fetch(`https://registry.npmjs.org/${name}/latest`);
-    const latest = response.ok
-      ? ((await response.json()) as { version: string }).version
-      : undefined;
-    const main = JSON.parse(onMain(repo, "package.json").text) as { version?: string };
+    const latest = response.ok ? VERSIONED(await response.json(), name).version : undefined;
+    const main = pkgIn(onMain(repo, "package.json").text);
     return npmIn(latest, main.version);
   } catch (error) {
     return { what: "npm", found: `couldn't be read: ${whyOf(error)}`, ok: false };
@@ -267,7 +268,7 @@ async function siteLines(site: Worker): Promise<{ lines: Line[]; build?: string 
     const build = { what: "build", found: `no Worker named ${site.name} on Cloudflare`, ok: false };
     return { lines: [build, ...(await addresses(site))] };
   }
-  const builds = cf("builds", "list", "--worker", found.id) as Build[];
+  const builds = listOf(BUILD)(cf("builds", "list", "--worker", found.id), "cf's builds");
   const lines = [
     buildIn(builds, new Date()),
     ...(await addresses(site, found.dev)),
@@ -287,14 +288,17 @@ function latestRelease(repo: string): Release | undefined {
       "--json",
       "tagName,publishedAt,body",
     );
-    return JSON.parse(json) as Release;
+    return RELEASE(JSON.parse(json), "the latest release");
   } catch {
     return undefined;
   }
 }
 
+// Each line is its time, then its text.
+const LOG = object({ lines: listOf(listOf(anything)) });
+
 /** The lines of a build's log. */
 export function buildLog(uuid: string): string[] {
-  const log = cf("builds", "logs", uuid) as { lines: [number, string][] };
-  return log.lines.map(([, text]) => text);
+  const log = LOG(cf("builds", "logs", uuid), "the build's log");
+  return log.lines.map(([, line]) => text(line, "a line of the build's log"));
 }

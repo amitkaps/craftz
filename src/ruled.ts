@@ -15,9 +15,19 @@
 /** A Vite+ config, or a block of one. */
 export type Config = { [key: string]: unknown };
 
+/** How `vp fmt` lays a file out, past its defaults. */
+export const FMT: { proseWrap: "never" } = { proseWrap: "never" };
+
+/** The folders no test is read from.
+ *
+ *  Naming `exclude` replaces Vitest's own, so its two stay. A worktree an agent works in sits
+ *  under `.claude/worktrees/` with a copy of the tests, which an include of every `.test.ts` file
+ *  reaches and runs beside the repository's. */
+export const UNTESTED: string[] = ["**/node_modules/**", "**/.git/**", ".claude/worktrees/**"];
+
 /** What the rules set, by block. */
 export const RULED: Config = {
-  fmt: { proseWrap: "never" },
+  fmt: FMT,
   lint: {
     plugins: ["typescript", "unicorn", "import"],
     categories: { correctness: "error" },
@@ -67,10 +77,7 @@ export const RULED: Config = {
       ],
     ]),
   },
-  // Naming `exclude` replaces Vitest's own, so its two stay. A worktree an agent works in sits
-  // under `.claude/worktrees/` with a copy of the tests, which an include like `**/*.test.ts`
-  // reaches and runs beside the repository's.
-  test: { exclude: ["**/node_modules/**", "**/.git/**", ".claude/worktrees/**"] },
+  test: { exclude: UNTESTED },
 };
 
 /** What the rules set in a repository's `playwright.config.ts`, from `tools-playwright-config`. */

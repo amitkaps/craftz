@@ -8,15 +8,18 @@
  * A release counts once it's out, so a beta or a planned one doesn't.
  */
 import { createRequire } from "node:module";
+import { type Read, object, recordOf, text } from "./readers.ts";
 
-type Release = { release_date?: string; status: string; engine_version?: string };
+const RELEASE = object({ status: text }, { release_date: text, engine_version: text });
+type Release = Read<typeof RELEASE>;
+const DATA = object({
+  browsers: recordOf(object({ releases: recordOf(RELEASE) })),
+  __meta: object({ timestamp: text }),
+});
 
 // Read through require, which parses the 15 MB of JSON natively. A JSON import is turned into a
 // module first, which cost each test file 12 seconds.
-const bcd = createRequire(import.meta.url)("@mdn/browser-compat-data") as {
-  browsers: Record<string, { releases: Record<string, Release> }>;
-  __meta: { timestamp: string };
-};
+const bcd = DATA(createRequire(import.meta.url)("@mdn/browser-compat-data"), "browser-compat-data");
 
 const OUT = ["retired", "current", "esr"];
 

@@ -20,6 +20,17 @@
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { valueIn } from "./shape.ts";
+import {
+  type Read,
+  type Reader,
+  anything,
+  flag,
+  listOf,
+  number,
+  object,
+  orNull,
+  text,
+} from "./readers.ts";
 
 /** `owner/name` from a remote's URL, whatever its host: its last two path segments. */
 export const slugOf = (url: string): string | undefined => {
@@ -79,14 +90,15 @@ const listing = (full: string, each: string): string[] => [
   `${each} | tojson`,
   full,
 ];
-const parsed = <T>(out: string): T[] =>
+const parsed = <T>(out: string, read: Reader<T>, at: string): T[] =>
   out
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as T);
+    .map((line) => read(JSON.parse(line), at));
 
-/** Every item of a list endpoint, across its pages. `each` picks the items from a page. */
-export function pages<T>(path: string, where: Where = {}, each = ".[]"): T[] {
+/** Every item of a list endpoint, across its pages. `each` picks the items from a page, and `read`
+ *  checks each one. */
+export function pages<T>(path: string, read: Reader<T>, where: Where = {}, each = ".[]"): T[] {
   const full = filled(path, where);
   try {
     const out = execFileSync("gh", listing(full, each), {
@@ -95,14 +107,19 @@ export function pages<T>(path: string, where: Where = {}, each = ".[]"): T[] {
       maxBuffer: MAX_BUFFER,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    return parsed<T>(out);
+    return parsed(out, read, full);
   } catch (error) {
     throw said(`GET ${full}`, error);
   }
 }
 
 /** `pages`, for reads that can run side by side. */
-export async function pagesAsync<T>(path: string, where: Where = {}, each = ".[]"): Promise<T[]> {
+export async function pagesAsync<T>(
+  path: string,
+  read: Reader<T>,
+  where: Where = {},
+  each = ".[]",
+): Promise<T[]> {
   const full = filled(path, where);
   try {
     const { stdout } = await promisify(execFile)("gh", listing(full, each), {
@@ -110,24 +127,30 @@ export async function pagesAsync<T>(path: string, where: Where = {}, each = ".[]
       encoding: "utf8",
       maxBuffer: MAX_BUFFER,
     });
-    return parsed<T>(stdout);
+    return parsed(stdout, read, full);
   } catch (error) {
     throw said(`GET ${full}`, error);
   }
 }
 
-type Raw = {
-  number: number;
-  title: string;
-  state: "open" | "closed";
-  merged_at: string | null;
-  html_url: string;
-  mergeable_state?: string;
-  auto_merge?: object | null;
-  draft?: boolean;
-  head: { sha: string; ref: string };
-  labels?: { name: string }[];
-};
+const RAW = object(
+  {
+    number,
+    title: text,
+    state: text,
+    merged_at: orNull(text),
+    html_url: text,
+    head: object({ sha: text, ref: text }),
+  },
+  {
+    mergeable_state: text,
+    auto_merge: anything,
+    draft: flag,
+    labels: listOf(object({ name: text })),
+  },
+);
+type Raw = Read<typeof RAW>;
+export const PULLS: Reader<Raw[]> = listOf(RAW);
 
 /** A pull request as the rest of craftz reads it, in the words `gh pr view --json` used. */
 export type Pull = {
@@ -161,19 +184,20 @@ export const pullOf = (raw: Raw): Pull => ({
 /** The newest pull request from a branch, whatever its state, or none. */
 export function pullFrom(branch: string, where: Where = {}): Pull | undefined {
   const repo = where.repo ?? repoIn(where.cwd);
-  const [newest] = pages<Raw>(
+  const [newest] = pages(
     `repos/{repo}/pulls?state=all&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}`,
+    RAW,
     { ...where, repo },
   );
   return newest && pullOf(newest);
 }
 
 /** Every open pull request. */
-export const openPulls = (): Pull[] => pages<Raw>("repos/{repo}/pulls?state=open").map(pullOf);
+export const openPulls = (): Pull[] => pages("repos/{repo}/pulls?state=open", RAW).map(pullOf);
 
 /** A pull request by number, with `mergeStateStatus` as GitHub has worked it out by now. */
 export const pullNumber = (number: number): Pull =>
-  pullOf(api("GET", `repos/{repo}/pulls/${number}`) as Raw);
+  pullOf(RAW(api("GET", `repos/{repo}/pulls/${number}`), `pull request ${number}`));
 
 /** `pullNumber`, asked again for a few seconds while GitHub is still working out its merge state. */
 export function settledPull(number: number): Pull {
@@ -198,9 +222,13 @@ export function createPull(
   label?: string,
   where: Where = {},
 ): Pull {
-  const made = pullOf(
-    api("POST", "repos/{repo}/pulls", { title, head: branch, base: "main", body }, where) as Raw,
+  const answer = api(
+    "POST",
+    "repos/{repo}/pulls",
+    { title, head: branch, base: "main", body },
+    where,
   );
+  const made = pullOf(RAW(answer, "the new pull request"));
   if (label) addLabel(made.number, label, where);
   return made;
 }
@@ -248,23 +276,30 @@ export const rerun = (id: number): void => {
 
 /** A check run on a commit, in the words the status rollup used. `run` is the workflow run of a
  *  check that couldn't start, which is all there is of one. */
-export type Check = {
-  name?: string;
-  conclusion?: string;
-  startedAt?: string;
-  completedAt?: string;
-  run?: number;
-};
+const CHECK = object(
+  {},
+  { name: text, conclusion: text, startedAt: text, completedAt: text, run: number },
+);
+export type Check = Read<typeof CHECK>;
+export const CHECKS: Reader<Check[]> = listOf(CHECK);
 
 const FAILED = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
 
 /** A workflow run as the Actions API lists it. */
-export type WorkflowRun = {
-  id: number;
-  name: string;
-  conclusion: string | null;
-  created_at: string;
-};
+export type WorkflowRun = Read<typeof WORKFLOW_RUN>;
+const WORKFLOW_RUN = object({
+  id: number,
+  name: text,
+  conclusion: orNull(text),
+  created_at: text,
+});
+const CHECK_RUN = object({
+  name: text,
+  conclusion: orNull(text),
+  started_at: orNull(text),
+  completed_at: orNull(text),
+});
+const STATUS = object({ context: text, state: text, created_at: text });
 
 /** @prose
  * # A workflow that couldn't start
@@ -302,22 +337,20 @@ export function failedCheck(checks: Check[]): Check | undefined {
  *  couldn't start, as one list. */
 export function checksOn(sha: string): Check[] {
   const stalled = stalledIn(
-    pages<WorkflowRun>(
+    pages(
       `repos/{repo}/actions/runs?head_sha=${sha}&per_page=100`,
+      WORKFLOW_RUN,
       {},
       ".workflow_runs[]",
     ),
   );
-  const runs = pages<{
-    name: string;
-    conclusion: string | null;
-    started_at: string | null;
-    completed_at: string | null;
-  }>(`repos/{repo}/commits/${sha}/check-runs?per_page=100`, {}, ".check_runs[]");
-  const statuses = pages<{ context: string; state: string; created_at: string }>(
-    `repos/{repo}/commits/${sha}/statuses?per_page=100`,
+  const runs = pages(
+    `repos/{repo}/commits/${sha}/check-runs?per_page=100`,
+    CHECK_RUN,
     {},
+    ".check_runs[]",
   );
+  const statuses = pages(`repos/{repo}/commits/${sha}/statuses?per_page=100`, STATUS);
   const states: Record<string, string> = {
     success: "SUCCESS",
     failure: "FAILURE",

@@ -18,17 +18,22 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { VERSIONS } from "./reference.ts";
+import { type Read, object, text } from "./readers.ts";
 
-type Pinned = { cf: string; workerd: string };
+const PINNED = object({ cf: text, workerd: text });
+type Pinned = Read<typeof PINNED>;
 
 const file = new URL("workerd.json", import.meta.url);
 const cf = VERSIONS["cf"] ?? "";
 
 // The one version of a dependency that a package names, read from npm.
 const dependency = (pkg: string, name: string): string =>
-  JSON.parse(
-    execFileSync("pnpm", ["view", pkg, `dependencies.${name}`, "--json"], { encoding: "utf8" }),
-  ) as string;
+  text(
+    JSON.parse(
+      execFileSync("pnpm", ["view", pkg, `dependencies.${name}`, "--json"], { encoding: "utf8" }),
+    ),
+    `${pkg}'s ${name}`,
+  );
 
 /** Writes the workerd that `version` of cf brings to `to`, a `workerd.json`, as npm says, and
  *  returns it. `pnpm bump` writes its clone's this way when it takes a cf. */
@@ -40,7 +45,7 @@ export function pinWorkerd(version: string, to: string | URL): Pinned {
 }
 
 function pinned(): Pinned {
-  const kept = JSON.parse(readFileSync(file, "utf8")) as Pinned;
+  const kept = PINNED(JSON.parse(readFileSync(file, "utf8")), "workerd.json");
   return kept.cf === cf ? kept : pinWorkerd(cf, file);
 }
 

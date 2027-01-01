@@ -74,6 +74,11 @@ export default defineConfig({
       "typescript/no-unsafe-call": "error",
       "typescript/no-unnecessary-type-parameters": "error",
     },
+    // A cast to a narrower type claims what nobody checked. [readers.ts](src/readers.ts) checks
+    // JSON instead, and a line that has to claim says why. The tests still cast.
+    overrides: [
+      { files: ["src/**/*.ts"], rules: { "typescript/no-unsafe-type-assertion": "error" } },
+    ],
   },
 
   run: {

@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type Reader, anything, flag, listOf, object, recordOf, text } from "./readers.ts";
 
 export const OWNER = "amitkaps";
 
@@ -42,7 +43,8 @@ export const read = (file: string): string => (existsSync(file) ? readFileSync(f
 export const readJson = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
 
 /** A folder's `package.json`. */
-export const readPkg = (dir: string): Pkg => readJson(join(dir, "package.json")) as Pkg;
+export const readPkg = (dir: string): Pkg =>
+  PKG(readJson(join(dir, "package.json")), "package.json");
 
 /** Runs a command and returns its output. Its own error goes in the thrown one, not on the terminal. */
 export const capture = (command: string, args: string[], cwd?: string): string =>
@@ -78,15 +80,16 @@ export function origin(dir: string): string | undefined {
 /** A file as it is on `main` in the owner's `repo` on GitHub: its text, and the `sha` a write to
  *  it names. */
 export function onMain(repo: string, path: string): { text: string; sha: string } {
-  const file = JSON.parse(gh("api", `repos/${OWNER}/${repo}/contents/${path}?ref=main`)) as {
-    content: string;
-    sha: string;
-  };
+  const answer = gh("api", `repos/${OWNER}/${repo}/contents/${path}?ref=main`);
+  const file = CONTENTS(JSON.parse(answer), `${repo}'s ${path}`);
   return { text: Buffer.from(file.content, "base64").toString("utf8"), sha: file.sha };
 }
 
+const CONTENTS = object({ content: text, sha: text });
+
 export type Pkg = {
   name?: string;
+  version?: string;
   description?: string;
   private?: boolean;
   files?: string[];
@@ -106,11 +109,44 @@ export type Pkg = {
   craftz?: { hold?: Record<string, string>; codeHealth?: unknown };
 };
 
+const NAMES = recordOf(text);
+const PKG: Reader<Pkg> = object(
+  {},
+  {
+    name: text,
+    version: text,
+    description: text,
+    private: flag,
+    files: listOf(text),
+    publishConfig: object({}, { access: text }),
+    packageManager: text,
+    devEngines: object(
+      {},
+      {
+        packageManager: object({}, { name: text, version: text, onFail: text }),
+        runtime: object({}, { version: text, onFail: text }),
+      },
+    ),
+    dependencies: NAMES,
+    devDependencies: NAMES,
+    peerDependencies: NAMES,
+    scripts: NAMES,
+    engines: object({}, { node: text }),
+    craftz: object({}, { hold: NAMES, codeHealth: anything }),
+  },
+);
+
+/** A `package.json`'s text, read. A blank one, as where the file is missing, holds nothing. */
+export const pkgIn = (json: string): Pkg => PKG(JSON.parse(json || "{}"), "package.json");
+
+/** What npm says of a release, or an installed package of itself. */
+export const VERSIONED: Reader<{ version: string }> = object({ version: text });
+
 /** Whether a repository's `ci` is the `verify` that `pnpm pr` runs on the laptop, as it is in any
  *  repository that isn't a package. */
 export const ciOnLaptop = (pkg: Pkg): boolean => pkg.private === true;
 
-export const standard = JSON.parse(read(join(here, "package.json"))) as Pkg;
+export const standard = pkgIn(read(join(here, "package.json")));
 
 export const nodeMajor = /\d+/.exec(standard.engines?.node ?? "")?.[0];
 
@@ -138,7 +174,7 @@ export const TOOLS = [
 
 /** The versions a folder names, as this one names the rules': `pnpm align` reads its clone. */
 export function versionsIn(dir: string): Record<string, string | undefined> {
-  const pkg = JSON.parse(read(join(dir, "package.json")) || "{}") as Pkg;
+  const pkg = pkgIn(read(join(dir, "package.json")));
   return {
     ...pkg.dependencies,
     ...pkg.devDependencies,
@@ -154,7 +190,7 @@ export function versionsIn(dir: string): Record<string, string | undefined> {
  * and with it what `tools-craftz` asks for, so nothing has to be bumped twice.
  */
 function craftzAt(dir: string): Record<string, string> {
-  const pkg = JSON.parse(read(join(dir, "package.json")) || "{}") as Pkg & { version?: string };
+  const pkg = pkgIn(read(join(dir, "package.json")));
   return isCraftz(pkg) && pkg.version ? { [CRAFTZ]: pkg.version } : {};
 }
 

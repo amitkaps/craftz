@@ -43,11 +43,12 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { addLabel, api, autoMerge, createPull, type Pull, pullFrom } from "./github.ts";
-import { capture, OWNER, onMain } from "./reference.ts";
+import { capture, OWNER, onMain, pkgIn } from "./reference.ts";
 import { origin } from "./survey.ts";
 import { temporary } from "./temp.ts";
 import { type Parsed } from "./args.ts";
 import { valueIn, whyOf } from "./shape.ts";
+import { number, object, text as string } from "./readers.ts";
 
 /** Why the plan isn't ready for this version, or undefined when it is. */
 export function unready(plan: string, version: string): string | undefined {
@@ -67,6 +68,8 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+const USER = object({ login: string, id: number });
+
 /** The author of the release commit: the folder's own git identity, or else the login's. */
 function author(): NodeJS.ProcessEnv {
   const set = (key: string): boolean => {
@@ -77,7 +80,7 @@ function author(): NodeJS.ProcessEnv {
     }
   };
   if (set("user.name") && set("user.email")) return {};
-  const { login, id } = api("GET", "user") as { login: string; id: number };
+  const { login, id } = USER(api("GET", "user"), "GitHub's user");
   const email = `${id}+${login}@users.noreply.github.com`;
   return {
     GIT_AUTHOR_NAME: login,
@@ -152,7 +155,7 @@ export function release(dir: string, input: Parsed): void {
 
   const file = onMain(repo, "package.json");
   const text = file.text;
-  const pkg = JSON.parse(text) as { private?: boolean; version?: string };
+  const pkg = pkgIn(text);
 
   if (pkg.private) fail(`${repo} is private, so it isn't released`);
   if (pkg.version === version) fail(`${repo} is already at ${version}`);

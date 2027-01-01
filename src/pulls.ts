@@ -4,12 +4,16 @@
  * Each repository's changes go to GitHub as a pull request from a branch named `align`, which a
  * later run updates rather than opening a second one. The run then waits for each to merge.
  */
-import { CRAFTZ, ciOnLaptop, onMain, readPkg } from "./reference.ts";
+import { CRAFTZ, ciOnLaptop, onMain, pkgIn, readPkg } from "./reference.ts";
 // `pnpm pr`'s merge of `main`, named apart from `gone`'s `catchUp`, which pulls a checkout.
 import { catchUp as mergeMain } from "./pr.ts";
-import { type Check, autoMerge, failedCheck } from "./github.ts";
+import { autoMerge, failedCheck } from "./github.ts";
 import { moveLine } from "./report.ts";
-import { type Pkg, type State, depsOf, run, sh } from "./clone.ts";
+import { type State, depsOf, run, sh } from "./clone.ts";
+import { object, text } from "./readers.ts";
+import { CHECKS } from "./github.ts";
+
+const PR = object({ state: text, mergeStateStatus: text, statusCheckRollup: CHECKS });
 
 /** Opens the pull request for a clone that `verify` passed, or updates the one already open. */
 export async function open(state: State): Promise<void> {
@@ -73,7 +77,7 @@ export async function open(state: State): Promise<void> {
 // `main` that can't be read installs none.
 function craftzOnMain(repo: string): string | undefined {
   try {
-    return depsOf(JSON.parse(onMain(repo, "package.json").text) as Pkg)[CRAFTZ];
+    return depsOf(pkgIn(onMain(repo, "package.json").text))[CRAFTZ];
   } catch {
     return undefined;
   }
@@ -117,11 +121,7 @@ export async function merge(state: State): Promise<string | undefined> {
       "--json",
       "state,mergeStateStatus,statusCheckRollup",
     ]);
-    const pr = JSON.parse(stdout) as {
-      state: string;
-      mergeStateStatus: string;
-      statusCheckRollup: Check[];
-    };
+    const pr = PR(JSON.parse(stdout), url);
     if (pr.state === "MERGED") return undefined;
     if (pr.state === "CLOSED") return `${url} was closed without merging`;
     if (pr.mergeStateStatus === "BEHIND") {

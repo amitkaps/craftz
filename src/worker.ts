@@ -28,7 +28,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exported, literal } from "./config.ts";
-import { steps } from "./reference.ts";
+import { pkgIn, steps } from "./reference.ts";
 import { isRecord, valueIn } from "./shape.ts";
 
 /** A repository's Worker, as its config states it. */
@@ -88,11 +88,7 @@ export function worker(files: Record<string, string | undefined>): Worker | unde
   if (!config || !name) return undefined;
   const named = string(valueIn(config["assets"], "directory"));
   const { domains } = config;
-  const pkg = JSON.parse(files["package.json"] || "{}") as {
-    scripts?: Record<string, string>;
-    dependencies?: Record<string, string>;
-    devDependencies?: Record<string, string>;
-  };
+  const pkg = pkgIn(files["package.json"] ?? "");
   const builds = !!(pkg.dependencies?.[ADAPTER] ?? pkg.devDependencies?.[ADAPTER]);
   return {
     file: CONFIG,

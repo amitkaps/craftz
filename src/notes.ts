@@ -10,7 +10,7 @@
  * repository to a new craftz anyway. `status` already reads npm, and is run on purpose. When npm
  * can't be reached in a few seconds, there's no note.
  */
-import { CRAFTZ, type Pkg } from "./reference.ts";
+import { CRAFTZ, type Pkg, VERSIONED } from "./reference.ts";
 import type { Verified } from "./timing.ts";
 
 /** npm's latest version of a package, or `undefined` when npm doesn't answer. */
@@ -22,7 +22,7 @@ const fromNpm: Latest = async (name) => {
       signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return undefined;
-    return ((await res.json()) as { version?: string }).version;
+    return VERSIONED(await res.json(), name).version;
   } catch {
     return undefined;
   }
