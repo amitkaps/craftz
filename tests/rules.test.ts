@@ -1056,19 +1056,19 @@ test("a SvelteKit build, preview and test write apart from check, and the fix pr
   expect(check({})).toBeUndefined();
 });
 
-test(".gitignore lists outline.md, and the fix adds it once", () => {
+test("an outline script that only runs prose outline goes, and one of its own stays", () => {
   const dir = tmp("craftz-outline-");
-  const file = join(dir, ".gitignore");
-  writeFileSync(file, "node_modules\n");
-  const rule = RULES.find((r) => r.id === "docs-outline");
-  const check = () =>
-    rule?.check({ files: { ".gitignore": readFileSync(file, "utf8") } } as unknown as Repo)?.drift;
-  expect(check()).toEqual([".gitignore doesn't list outline.md"]);
+  const file = join(dir, "package.json");
+  const rule = RULES.find((r) => r.id === "scripts-prose");
+  const pkgOf = () => readPkg(dir);
+  const drift = () => rule?.check({ pkg: pkgOf() } as unknown as Repo)?.drift;
+  writeFileSync(file, JSON.stringify({ scripts: { prose: "prose", outline: "prose outline" } }));
+  expect(drift()).toEqual(["has an outline script, which `pnpm prose outline` replaces"]);
   for (let i = 0; i < 2; i++) if (rule?.fix?.in === "files") rule.fix.apply(dir, here);
-  expect(readFileSync(file, "utf8")).toBe(
-    "node_modules\n\n# Written by prose outline\noutline.md\n",
-  );
-  expect(check()).toEqual([]);
+  expect(pkgOf().scripts).toEqual({ prose: "prose" });
+  expect(drift()).toEqual([]);
+  writeFileSync(file, JSON.stringify({ scripts: { prose: "prose", outline: "node o.ts" } }));
+  expect(drift()).toEqual([]);
 });
 
 test("an AGENTS.md that still has the Outline section is told to drop it, and the fix does", () => {

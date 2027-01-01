@@ -103,9 +103,12 @@ function withSvelteCheck(pkg: Pkg, kept: string[]): string[] {
 export const allFor = (pkg: Pkg): string[] =>
   ["check", "test", "build", "site"].filter((name) => pkg.scripts?.[name]);
 // The steps a chained verify ran, in their order, and the script each is in `all`. Those in
-// `check` now, and the outline, which `pr` and `gone` write, are dropped. `prose build` is `site`.
+// `check` now, and the outline, which nothing writes, are dropped. `prose build` is `site`.
 export const CHAINED = ["pnpm check", "pnpm test", "pnpm build", "pnpm site"];
 export const DROPPED = ["pnpm prose check", "pnpm prose outline", "pnpm craftz check"];
+
+// The script craftz 0.44 and before gave every repository, which its fix removes.
+const OUTLINE = "prose outline";
 
 // `verify` as craftz 0.42 and before wrote it, which stopped every step at the first failure,
 // since `vp run` had no `--no-bail`. Its fix adds the flag, and the `all` task stays.
@@ -384,19 +387,21 @@ export const SCRIPT_RULES: Rule[] = [
       const prose = pkg.scripts?.prose;
       // prose's own repository runs its command line from source.
       if (!prose || pkg.name === PROSE) return undefined;
-      const outline = pkg.scripts?.outline;
       return drifted([
         ...(prose === "prose" ? [] : [`prose is ${prose}, not prose`]),
-        ...(outline === standardScripts.outline
-          ? []
-          : [`outline is ${outline ?? "missing"}, not ${standardScripts.outline}`]),
+        ...(pkg.scripts?.outline === OUTLINE
+          ? ["has an outline script, which `pnpm prose outline` replaces"]
+          : []),
       ]);
     },
     fix: {
       in: "files",
       apply: (dir, std) => {
-        for (const name of ["prose", "outline"])
-          setScript(dir, std, name, (pkg) => pkg.name !== PROSE);
+        setScript(dir, std, "prose", (pkg) => pkg.name !== PROSE);
+        const pkg = readPkg(dir);
+        if (pkg.scripts?.outline !== OUTLINE) return;
+        delete pkg.scripts.outline;
+        writePkg(dir, pkg);
       },
     },
   },

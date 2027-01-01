@@ -180,7 +180,7 @@ prose depends on craftz, and craftz's site depends on prose. Both are devDepende
 
 ## What AGENTS.md holds
 
-Every agent loads `AGENTS.md` in every session, so its shared sections are short. They point at the rules, say how a change reaches `main`, and give each principle in [Practice](rules.md#practice) in a line, since agents skipped what they had to fetch. "Prose" names the first edit to a `.md` file or a `@prose` comment as the moment to run `prose rules`, since "before writing prose" was skipped. It mentions `outline.md` and doesn't import it, since an import cost every session 6k to 20k tokens and agents never opened it unprompted.
+Every agent loads `AGENTS.md` in every session, so its shared sections are short. They point at the rules, say how a change reaches `main`, and give each principle in [Practice](rules.md#practice) in a line, since agents skipped what they had to fetch. "Prose" names the first edit to a `.md` file or a `@prose` comment as the moment to run `prose rules`, since "before writing prose" was skipped. It doesn't mention `prose outline`, since agents found their files as well without a map ([lessons](lessons.md#build-only-what-gets-used)).
 
 ## What it isn't
 

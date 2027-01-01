@@ -2,7 +2,7 @@
  * # New
  *
  * Starts a repository that follows the rules from its first commit. It writes the folder in the
- * current one, formatted, then installs, writes the outline, makes the first commit and runs
+ * current one, formatted, then installs, makes the first commit and runs
  * `verify`, so what it hands over already passes.
  *
  * The commit comes first, since a prose site builds from one. [starter.ts](starter.ts) says what it
@@ -26,14 +26,13 @@ import { join } from "node:path";
 import { type Parsed } from "./args.ts";
 import { OWNER } from "./reference.ts";
 import { writeSettings } from "./apply.ts";
-import { writeOutline } from "./gone.ts";
 import { type NewRepo, type Start, write } from "./starter.ts";
 import { type Run } from "./upgrade.ts";
 
 /** @prose
  * # A trial
  *
- * After the files, a new repository installs, writes its outline, makes its first commit and runs
+ * After the files, a new repository installs, makes its first commit and runs
  * `verify`. `create` is those steps, for `new` and for [align](align.ts)'s candidate run.
  *
  * The candidate run hands it a packed craftz, which it adds in place of npm's, so the trial
@@ -45,7 +44,6 @@ export async function create(dir: string, repo: NewRepo, run: Run, craftz?: stri
   await (craftz
     ? run("pnpm", "add", "--save-dev", "--save-exact", craftz)
     : run("pnpm", "install"));
-  writeOutline(dir);
   await run("git", "add", "-A");
   await run("git", "commit", "-q", "-m", `Start ${repo.name} from craftz's rules`);
   await run("pnpm", "run", "verify");

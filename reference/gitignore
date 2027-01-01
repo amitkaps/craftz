@@ -9,7 +9,6 @@ node_modules
 # Output
 dist
 .prose
-outline.md
 
 # Agents' worktrees
 .claude/worktrees

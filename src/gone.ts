@@ -38,7 +38,7 @@
  * Git won't delete a branch that another worktree has checked out, so that worktree is removed
  * first. One git won't remove, such as one with changes, is kept with its branch, and `gone` goes on.
  *
- * Then it writes `outline.md` ([the outline](#the-outline)). What may need doing prints after that,
+ * What may need doing prints last,
  * since an agent often reads only [a command's last lines](quietly.ts). First comes how
  * the latest `browser` run on `main` ended ([the browser result](browser.ts)), then each branch it
  * kept, and last why the pull request on the branch you're on can't merge.
@@ -49,15 +49,6 @@
  * or on a branch that merged. Once its pull requests merge, `catchUp` brings each one to `main`,
  * pulled, with its merged branches deleted. A checkout with uncommitted changes is kept as it is,
  * as is one on a branch that hasn't merged, or a `main` with commits GitHub's lacks.
- *
- * # The outline
- *
- * `AGENTS.md` imports `outline.md`, which an agent reads when its session starts. The file is
- * ignored by git, and `verify` only checks, so `pnpm outline` writes it, and so does every
- * command that moves a checkout. `pr` writes it before `verify`, and `gone`, `pr --wait` and
- * `catchUp` write it once they're on `main`, with the files that merged.
- * A repository without prose installed has no outline, and is left alone. A failed outline
- * doesn't fail the command, since the branches are already where they should be.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -73,8 +64,6 @@ import {
   settledPull,
   squashMerge,
 } from "./github.ts";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { finding } from "@amitkaps/markz/rules";
 import { capture } from "./reference.ts";
 import { browserOnMain } from "./browser.ts";
@@ -98,20 +87,6 @@ export function step(command: string, ...args: string[]): void {
 const run = (...args: string[]): void => step("git", ...args);
 const output = (...args: string[]): string => outputIn(".", ...args);
 const outputIn = (dir: string, ...args: string[]): string => capture("git", args, dir).trim();
-
-/** Writes `outline.md` in the checkout at `dir` with the prose it installs, if it installs prose. */
-export function writeOutline(dir = "."): void {
-  const top = outputIn(dir, "rev-parse", "--show-toplevel");
-  if (!existsSync(join(top, "node_modules", ".bin", "prose"))) return;
-  try {
-    execFileSync("pnpm", ["exec", "prose", "outline"], {
-      cwd: top,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch {
-    console.log("Kept outline.md as it was, since prose outline failed.");
-  }
-}
 
 /** A merged branch, and the worktree that has it checked out, if one does. */
 export interface Gone {
@@ -425,7 +400,6 @@ export async function gone({ others = false } = {}): Promise<void> {
   }
   if (!branches.length && !others) console.log("No merged branches to delete.");
   if (!others) {
-    writeOutline();
     for (const line of ending(await browserOnMain(), keptLine(kept), standing)) console.log(line);
   }
 }
@@ -464,7 +438,6 @@ export function catchUp(dir: string): string {
       // A worktree with changes keeps its branch, as `gone` keeps it.
     }
   }
-  writeOutline(dir);
   const branches = deleted === 1 ? "1 merged branch" : `${deleted} merged branches`;
   return deleted ? `on main, pulled, ${branches} deleted` : "on main, pulled";
 }
