@@ -13,9 +13,21 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { OWNER, type Pkg, TOPIC, VERSIONS, ciOnLaptop, gh, here, nodeMajor } from "./reference.ts";
-import type { BranchRule } from "./types.ts";
+import { BRANCH_RULES, type BranchRule } from "./types.ts";
 import type { Worker } from "./worker.ts";
 import { whyInShort, whyOf } from "./shape.ts";
+import {
+  type Read,
+  anything,
+  flag,
+  listOf,
+  number,
+  object,
+  orNull,
+  recordOf,
+  text,
+} from "./readers.ts";
+import { valueIn } from "./shape.ts";
 
 const json = (file: string): unknown => JSON.parse(readFileSync(join(here, file), "utf8"));
 
@@ -40,15 +52,17 @@ export function githubLogin(): string | undefined {
   }
 }
 
-const merging = json(".github/settings.json") as Record<string, unknown>;
+const KEYS = recordOf(anything);
+const merging = KEYS(json(".github/settings.json"), ".github/settings.json");
 /** A release-notes label, as [.github/labels.json](../reference/.github/labels.json) states it. */
 export type Label = { name: string; color: string; description: string };
-export const LABELS = json(".github/labels.json") as Label[];
+const LABEL = object({ name: text, color: text, description: text });
+export const LABELS: Label[] = listOf(LABEL)(json(".github/labels.json"), ".github/labels.json");
 
 /** The merge settings, compared with [.github/settings.json](../reference/.github/settings.json), and the topic. */
 export function mergeDrift(repo: string): string[] {
-  const found = JSON.parse(gh("api", `repos/${OWNER}/${repo}`)) as Record<string, unknown>;
-  const topics = (found["topics"] as string[] | undefined) ?? [];
+  const found = KEYS(JSON.parse(gh("api", `repos/${OWNER}/${repo}`)), repo);
+  const topics = listOf(text)(found["topics"] ?? [], `${repo}'s topics`);
   return [
     ...Object.entries(merging)
       .filter(([key, want]) => found[key] !== want)
@@ -93,13 +107,14 @@ export function writeGitHub(repo: string): void {
  */
 const RENAMED_LABELS: Record<string, string> = { improved: "changed" };
 
+const NAMED = listOf(object({ name: text }));
+
 export function writeLabels(repo: string, wanted: readonly Label[]): void {
   const repoFlag = ["-R", `${OWNER}/${repo}`];
   const found = new Set(
-    (
-      JSON.parse(gh("label", "list", ...repoFlag, "--json", "name", "--limit", "100")) as {
-        name: string;
-      }[]
+    NAMED(
+      JSON.parse(gh("label", "list", ...repoFlag, "--json", "name", "--limit", "100")),
+      `${repo}'s labels`,
     ).map((label) => label.name),
   );
   const names = new Set(wanted.map((label) => label.name));
@@ -134,23 +149,26 @@ export function writeLabels(repo: string, wanted: readonly Label[]): void {
  * since its gate is the `verify` that `pnpm pr` runs before it pushes ([pr.ts](pr.ts#verified-on-the-laptop)).
  */
 export function rulesetFor(pkg: Pkg): { rules: BranchRule[] } {
-  const set = json(".github/ruleset.json") as { rules: BranchRule[] };
+  const set = object({ rules: BRANCH_RULES })(json(".github/ruleset.json"), ".github/ruleset.json");
   if (ciOnLaptop(pkg)) {
     set.rules = set.rules.filter((rule) => rule.type !== "required_status_checks");
     return set;
   }
   for (const rule of set.rules) {
-    const checks = rule.parameters?.["required_status_checks"] as
-      | { context: string; integration_id?: number }[]
-      | undefined;
-    checks?.push({ ...checks[0]!, context: "label" });
+    const required = rule.parameters?.["required_status_checks"];
+    if (required === undefined) continue;
+    const checks = REQUIRED(required, "the ruleset's required checks");
+    checks.push({ ...checks[0]!, context: "label" });
   }
   return set;
 }
 
+const REQUIRED = listOf(object({ context: text }, { integration_id: number }));
+const RULESETS = listOf(object({ id: number, name: text }));
+
 export function writeRuleset(repo: string, pkg: Pkg): void {
   const api = `repos/${OWNER}/${repo}`;
-  const sets = JSON.parse(gh("api", `${api}/rulesets`)) as { id: number; name: string }[];
+  const sets = RULESETS(JSON.parse(gh("api", `${api}/rulesets`)), `${repo}'s rulesets`);
   const main = sets.find((set) => set.name === "main");
   const [method, path] = main ? ["PUT", `${api}/rulesets/${main.id}`] : ["POST", `${api}/rulesets`];
   execFileSync("gh", ["api", "--method", method, path, "--input", "-"], {
@@ -201,12 +219,13 @@ export function removeClassic(repo: string): void {
  */
 export function cloudflareLogin(): string | undefined {
   if (process.env["CLOUDFLARE_ACCOUNT_ID"]) return undefined;
-  let accounts: { id: string; name: string }[];
+  let listed: unknown;
   try {
-    accounts = cf("accounts", "list") as { id: string; name: string }[];
+    listed = cf("accounts", "list");
   } catch {
     return "cf isn't logged in";
   }
+  const accounts = listOf(object({ id: text, name: text }))(listed, "cf's accounts");
   const account = accounts.length === 1 ? accounts[0] : accounts.find((a) => a.name === OWNER);
   if (!account) return `cf has no account named ${OWNER}, so set CLOUDFLARE_ACCOUNT_ID`;
   process.env["CLOUDFLARE_ACCOUNT_ID"] = account.id;
@@ -263,20 +282,19 @@ const BUILD = {
   build_caching_enabled: true,
 };
 
-type Builds = {
-  production_settings: Record<string, unknown> & {
-    environment_variables?: Record<string, { value?: string }>;
-  };
-  previews_enabled?: boolean;
-};
+const BUILDS = object({ production_settings: recordOf(anything) }, { previews_enabled: flag });
+type Builds = Read<typeof BUILDS>;
 
-let workers: { id: string; name: string; subdomain?: { url?: string } }[] | undefined;
+const WORKERS = listOf(
+  object({ id: text, name: text }, { subdomain: orNull(object({}, { url: orNull(text) })) }),
+);
+let workers: Read<typeof WORKERS> | undefined;
 
 /** A Worker's id on Cloudflare, by name, and its `workers.dev` address. */
 export function workerTag(name: string): { id: string; dev: string | undefined } | undefined {
-  workers ??= cf("workers", "list") as typeof workers;
-  const found = workers?.find((w) => w.name === name);
-  return found && { id: found.id, dev: found.subdomain?.url };
+  workers ??= WORKERS(cf("workers", "list"), "cf's Workers");
+  const found = workers.find((w) => w.name === name);
+  return found && { id: found.id, dev: found.subdomain?.url ?? undefined };
 }
 
 const tag = (name: string): string | undefined => workerTag(name)?.id;
@@ -288,7 +306,7 @@ const UNCONNECTED = "Worker isn't connected to its repository";
 function buildDrift(tagId: string): string[] {
   let builds: Builds;
   try {
-    builds = cf("builds", "workers", "get", tagId) as Builds;
+    builds = BUILDS(cf("builds", "workers", "get", tagId), "the Worker's build settings");
   } catch (error) {
     if (whyOf(error).includes("[12040]")) {
       return [UNCONNECTED];
@@ -301,8 +319,8 @@ function buildDrift(tagId: string): string[] {
     if (settings[key] !== want)
       drift.push(`Worker ${key} is ${String(settings[key])}, not ${want}`);
   }
-  const node = settings.environment_variables?.["NODE_VERSION"]?.value;
-  if (node !== nodeMajor) drift.push(`Worker NODE_VERSION is ${node}, not ${nodeMajor}`);
+  const node = valueIn(valueIn(settings["environment_variables"], "NODE_VERSION"), "value");
+  if (node !== nodeMajor) drift.push(`Worker NODE_VERSION is ${String(node)}, not ${nodeMajor}`);
   if (builds.previews_enabled) drift.push("Worker previews are on");
   return drift;
 }
@@ -365,14 +383,15 @@ export function writeWorker(name: string): string[] {
  * Access is turned on once per account, in the Zero Trust dashboard, and until it is, the
  * lookup fails and says so. Access isn't written, since who it lets in is a choice for each site.
  */
+const APPS = listOf(object({}, { policies: orNull(listOf(anything)) }));
+
 export function accessDrift(site: Worker): { public: boolean; drift: string[] } {
   if (!site.domain)
     return { public: false, drift: [`${site.name} has no domain for Access to cover`] };
-  let apps: { policies?: unknown[] }[];
+  let apps: Read<typeof APPS>;
   try {
-    apps = cf("zero-trust", "access", "applications", "list", "--domain", site.domain) as {
-      policies?: unknown[];
-    }[];
+    const listed = cf("zero-trust", "access", "applications", "list", "--domain", site.domain);
+    apps = APPS(listed, "cf's Access applications");
   } catch (error) {
     return {
       public: false,

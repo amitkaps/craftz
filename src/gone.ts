@@ -62,11 +62,13 @@
 import { execFileSync } from "node:child_process";
 import {
   type Check,
+  PULLS,
   type Pull,
   api,
   checksOn,
   failedCheck,
   pullFrom,
+  pullOf,
   rerun,
   settledPull,
   squashMerge,
@@ -153,19 +155,21 @@ export interface Merged {
 
 // The pull requests that merged among the 100 closed most recently, or none without `gh`.
 function mergedPulls(dir = "."): Merged[] {
+  let closed: unknown;
   try {
-    const closed = api(
+    closed = api(
       "GET",
       "repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100",
       undefined,
       { cwd: dir },
-    ) as { number: number; merged_at: string | null; head: { ref: string; sha: string } }[];
-    return closed
-      .filter((pr) => pr.merged_at)
-      .map(({ number, head }) => ({ number, ref: head.ref, head: head.sha }));
+    );
   } catch {
     return [];
   }
+  return PULLS(closed, "the closed pull requests")
+    .map(pullOf)
+    .filter((pr) => pr.state === "MERGED")
+    .map((pr) => ({ number: pr.number, ref: pr.headRefName, head: pr.headRefOid }));
 }
 
 const isAncestor = (commit: string, of: string, dir: string): boolean => {

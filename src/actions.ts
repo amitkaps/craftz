@@ -19,6 +19,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { gh } from "./reference.ts";
+import { listOf, object, orNull, recordOf, text } from "./readers.ts";
 
 /** The latest release's tag of a repository, like `v7.0.2`, or `undefined` when there's none. */
 export type LatestTag = (repo: string) => string | undefined;
@@ -31,11 +32,13 @@ const fromGitHub: LatestTag = (repo) => {
   }
 };
 
-type Job = { uses?: string; steps?: { uses?: string }[] };
+const USES = object({}, { uses: text });
+const JOB = object({}, { uses: text, steps: listOf(USES) });
+const WORKFLOW = orNull(object({}, { jobs: orNull(recordOf(JOB)) }));
 
-/** The `uses` of each job and step in a workflow's `text`, as written. */
-export function usesIn(text: string): string[] {
-  const jobs = (parse(text) as { jobs?: Record<string, Job> } | null)?.jobs ?? {};
+/** The `uses` of each job and step in a `workflow`'s text, as written. */
+export function usesIn(workflow: string): string[] {
+  const jobs = WORKFLOW(parse(workflow), "the workflow")?.jobs ?? {};
   return Object.values(jobs).flatMap((job) => [
     ...(job.uses ? [job.uses] : []),
     ...(job.steps ?? []).flatMap((step) => (step.uses ? [step.uses] : [])),

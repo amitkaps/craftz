@@ -10,6 +10,7 @@
  */
 import type { Pkg } from "./reference.ts";
 import type { Worker } from "./worker.ts";
+import { type Reader, anything, listOf, object, recordOf, text } from "./readers.ts";
 
 /** What `craftz.config.ts` states. `codeHealth` is read by [health.ts](health.ts). */
 export type Departures = { hold?: Record<string, string>; codeHealth?: unknown };
@@ -17,6 +18,9 @@ export type Departures = { hold?: Record<string, string>; codeHealth?: unknown }
 export type Files = Record<string, string>;
 
 export type BranchRule = { type: string; parameters?: Record<string, unknown> };
+export const BRANCH_RULES: Reader<BranchRule[]> = listOf(
+  object({ type: text }, { parameters: recordOf(anything) }),
+);
 
 export type Repo = {
   pkg: Pkg;

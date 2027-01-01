@@ -8,7 +8,7 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { readJson, readPkg } from "./reference.ts";
+import { readPkg } from "./reference.ts";
 import { RUN_EXTERNAL } from "./edit.ts";
 import { leftByHand, type Row } from "./report.ts";
 import { textIn, whyInShort } from "./shape.ts";
@@ -63,7 +63,7 @@ export type State = Row & {
 export function versionsIn(dir: string, repo: string): Deps {
   const own = depsOf(readPkg(dir));
   if (repo !== SELF) return own;
-  const reference = depsOf(readJson(join(dir, "reference", "package.json")) as Pkg);
+  const reference = depsOf(readPkg(join(dir, "reference")));
   return {
     ...own,
     ...Object.fromEntries(Object.entries(reference).map(([name, v]) => [`${name} (reference)`, v])),

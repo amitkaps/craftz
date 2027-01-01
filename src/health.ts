@@ -35,6 +35,7 @@ import { slotsOf } from "./messages.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { discard, temporary } from "./temp.ts";
+import { valueIn } from "./shape.ts";
 
 /** One of the measures, by its name in the record, and the oxlint rule that finds it. */
 type Measured = {
@@ -240,7 +241,7 @@ function place(diagnostic: unknown): [string, string, string] {
   // A diagnostic with no rule is a file oxlint couldn't parse, so it measured nothing there.
   if (!rule)
     throw new Error(
-      `oxlint can't parse ${diagnostic["filename"]}: ${String(diagnostic["message"])}`,
+      `oxlint can't parse ${diagnostic["filename"]}: ${String(valueIn(diagnostic, "message"))}`,
     );
   const labels = diagnostic["labels"];
   const label: unknown = Array.isArray(labels) ? labels[0] : undefined;
@@ -258,34 +259,27 @@ type Found = { measure: Measure; file: string; where: string; value: number };
 // The version of the oxlint at `bin`, which a message it wrote that can't be read names.
 const versionOf = (bin: string): string =>
   String(
-    (
-      JSON.parse(readFileSync(join(dirname(bin), "..", "package.json"), "utf8")) as {
-        version?: unknown;
-      }
-    ).version,
+    valueIn(JSON.parse(readFileSync(join(dirname(bin), "..", "package.json"), "utf8")), "version"),
   );
 
 // A place's size, read from its diagnostic with its measure's grammar, or a throw naming the place
 // where it can't be.
-function sizeOf(
-  measure: Measure,
-  diagnostic: Record<string, unknown>,
-  where: string,
-  bin: string,
-): number {
+function sizeOf(measure: Measure, diagnostic: unknown, where: string, bin: string): number {
   if (!measure.sized) {
-    if (String(diagnostic["message"]) === measure.says.message) return 1;
+    if (String(valueIn(diagnostic, "message")) === measure.says.message) return 1;
     throw new Error(
-      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message at ${where} that isn't craftz's: ${JSON.stringify(diagnostic["message"])}`,
+      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message at ${where} that isn't craftz's: ${JSON.stringify(valueIn(diagnostic, "message"))}`,
     );
   }
-  const message = slotsOf(measure.says.message, String(diagnostic["message"]));
-  const help = measure.says.help ? slotsOf(measure.says.help, String(diagnostic["help"])) : {};
+  const message = slotsOf(measure.says.message, String(valueIn(diagnostic, "message")));
+  const help = measure.says.help
+    ? slotsOf(measure.says.help, String(valueIn(diagnostic, "help")))
+    : {};
   const value = message?.["value"];
   const max = (measure.says.help ? help : message)?.["max"];
   if (typeof value !== "number" || max !== measure.target)
     throw new Error(
-      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message at ${where} that craftz's grammar doesn't read: ${JSON.stringify(diagnostic["message"])}`,
+      `oxlint ${versionOf(bin)} wrote a ${measure.rule} message at ${where} that craftz's grammar doesn't read: ${JSON.stringify(valueIn(diagnostic, "message"))}`,
     );
   return value;
 }
@@ -315,7 +309,7 @@ function linted({ bin, dir, ignore }: Linter): Found[] {
       const measure = MEASURES.find((it) => it.rule === rule);
       if (!measure) throw new Error(`oxlint ran a rule craftz didn't ask for: ${rule}`);
       if (!measure.tests && isTest(found)) return [];
-      const value = sizeOf(measure, diagnostic as Record<string, unknown>, where, bin);
+      const value = sizeOf(measure, diagnostic, where, bin);
       return [{ measure, file: found, where, value }];
     });
   } finally {

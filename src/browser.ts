@@ -18,6 +18,7 @@
  */
 import { type Where, api, repoIn } from "./github.ts";
 import { whyOf } from "./shape.ts";
+import { type Read, listOf, object, orNull, text } from "./readers.ts";
 
 /** The workflow file a repository's browser checks run from. */
 export const BROWSER_WORKFLOW = "browser.yml";
@@ -26,7 +27,9 @@ export const BROWSER_WORKFLOW = "browser.yml";
 const RUNS = 5;
 
 /** A workflow run, as REST gives it. */
-export type Run = { status: string; conclusion: string | null; head_sha: string };
+const RUN = object({ status: text, conclusion: orNull(text), head_sha: text });
+export type Run = Read<typeof RUN>;
+const RUNS_PAGE = object({ workflow_runs: listOf(RUN) });
 
 /** What to say of an error from `gh`, or `undefined` when it is an expected one. A repository
  *  with no `browser` workflow answers `HTTP 404`, and a machine without `gh` fails with `ENOENT`. */
@@ -73,13 +76,13 @@ export function browserOnMain(where: Where = {}): string | undefined {
     return undefined;
   }
   try {
-    const { workflow_runs } = api(
+    const found = api(
       "GET",
       `repos/{repo}/actions/workflows/${BROWSER_WORKFLOW}/runs?branch=main&per_page=${RUNS}`,
       undefined,
       { ...where, repo },
-    ) as { workflow_runs: Run[] };
-    return browserWords(workflow_runs);
+    );
+    return browserWords(RUNS_PAGE(found, "GitHub's run list").workflow_runs);
   } catch (error) {
     return unread(whyOf(error));
   }

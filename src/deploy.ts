@@ -34,6 +34,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { extname, join, sep } from "node:path";
 import { valueAt } from "./config.ts";
 import { OWNER } from "./reference.ts";
+import { type Reader, anything, flag, listOf, number, object, orNull, text } from "./readers.ts";
 
 // What a static site's `cloudflare.config.ts` writes under `worker`, as cf's config names it.
 type Site = {
@@ -111,7 +112,11 @@ export function manifest(folder: string): File[] {
 }
 
 type Fetch = typeof fetch;
-type Answer<T> = { success: boolean; errors?: { code: number; message: string }[]; result: T };
+const ERRORS = listOf(object({ code: number, message: text }));
+const ANSWER = object({}, { success: flag, errors: orNull(ERRORS), result: anything });
+const ACCOUNTS = listOf(object({ id: text, name: text }));
+const SESSION = object({ jwt: text, buckets: listOf(listOf(text)) });
+const UPLOADED = object({}, { jwt: text });
 
 type Init = { method?: string; body?: string | FormData; headers?: Record<string, string> };
 
@@ -126,21 +131,26 @@ class Failed extends Error {
   }
 }
 
-// One call to Cloudflare's API, with a token, answering its result or failing with its errors.
-async function call<T>(api: Fetch, token: string, path: string, init: Init = {}) {
-  const response = await api(`${API}${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, ...init.headers },
-  });
-  const answer = (await response.json().catch(() => ({ success: false }))) as Answer<T>;
-  if (!answer.success) {
-    const errors = answer.errors?.map((e) => `${e.message} [${e.code}]`).join("; ");
-    const codes = answer.errors?.map((e) => e.code) ?? [];
-    const message = `${init.method ?? "GET"} ${path} failed: ${errors || response.status}`;
-    throw new Failed(message, response.status, codes);
-  }
-  return answer.result;
-}
+type Call = <T>(path: string, read: Reader<T>, init?: Init) => Promise<T>;
+
+// Calls Cloudflare's API with a token. Each answers its result, checked, or fails with its errors.
+const calling =
+  (api: Fetch, token: string): Call =>
+  async (path, read, init = {}) => {
+    const response = await api(`${API}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, ...init.headers },
+    });
+    const from = `Cloudflare's answer to ${path}`;
+    const answer = ANSWER(await response.json().catch(() => ({ success: false })), from);
+    if (!answer.success) {
+      const errors = answer.errors?.map((e) => `${e.message} [${e.code}]`).join("; ");
+      const codes = answer.errors?.map((e) => e.code) ?? [];
+      const message = `${init.method ?? "GET"} ${path} failed: ${errors || response.status}`;
+      throw new Failed(message, response.status, codes);
+    }
+    return read(answer.result, `${from}: result`);
+  };
 
 /** @prose
  * # A bucket's tries
@@ -179,10 +189,10 @@ const json = (method: string, body: unknown, headers: Record<string, string> = {
 });
 
 // The account the token reaches, the one named like the GitHub owner when there are several.
-async function account(api: Fetch, token: string): Promise<string> {
+async function account(call: Call): Promise<string> {
   const set = process.env["CLOUDFLARE_ACCOUNT_ID"];
   if (set) return set;
-  const accounts = await call<{ id: string; name: string }[]>(api, token, "/accounts");
+  const accounts = await call("/accounts", ACCOUNTS);
   const found = accounts.length === 1 ? accounts[0] : accounts.find((a) => a.name === OWNER);
   if (!found) throw new Error(`the token reaches no account named ${OWNER}`);
   return found.id;
@@ -210,16 +220,17 @@ export async function deploy(
   if (!existsSync(built)) throw new Error(`${folder} isn't built. verify builds it.`);
 
   const files = manifest(built);
-  const id = await account(api, token);
+  const call = calling(api, token);
+  const id = await account(call);
   const script = `/accounts/${id}/workers/scripts/${name}`;
   const done: string[] = [];
 
-  const session = await call<{ jwt: string; buckets: string[][] }>(
-    api,
-    token,
+  const session = await call(
     `${script}/assets-upload-session`,
+    SESSION,
     json("POST", { manifest: Object.fromEntries(files.map((f) => [f.path, f])) }),
   );
+  const upload = calling(api, session.jwt);
   let completion = session.jwt;
   const byHash = new Map(files.map((f) => [f.hash, f]));
   for (const bucket of session.buckets) {
@@ -230,9 +241,12 @@ export async function deploy(
       const content = readFileSync(join(built, file.path)).toString("base64");
       form.append(hash, new Blob([content], { type: contentType(file.path) }), hash);
     }
-    const upload = `/accounts/${id}/workers/assets/upload?base64=true`;
     const uploaded = await tried(
-      () => call<{ jwt?: string }>(api, session.jwt, upload, { method: "POST", body: form }),
+      () =>
+        upload(`/accounts/${id}/workers/assets/upload?base64=true`, UPLOADED, {
+          method: "POST",
+          body: form,
+        }),
       wait,
     );
     completion = uploaded.jwt ?? completion;
@@ -261,13 +275,12 @@ export async function deploy(
       compatibility_date: compatibilityDate,
     }),
   );
-  await call(api, token, script, { method: "PUT", body: worker });
+  await call(script, anything, { method: "PUT", body: worker });
   done.push(`${name} deployed, at ${compatibilityDate}`);
 
   await call(
-    api,
-    token,
     `${script}/domains/records`,
+    anything,
     json("PUT", {
       override_scope: true,
       override_existing_origin: true,
@@ -278,9 +291,8 @@ export async function deploy(
   done.push(`on ${domains.join(", ")}`);
 
   await call(
-    api,
-    token,
     `${script}/subdomain`,
+    anything,
     json(
       "POST",
       { enabled: false, previews_enabled: false },

@@ -103,6 +103,9 @@ export const SCRIPTS = {
 export type Command = keyof typeof SPECS;
 export type Script = keyof typeof SCRIPTS;
 
+export const isCommand = (name: string): name is Command => Object.hasOwn(SPECS, name);
+const isScript = (name: string): name is Script => Object.hasOwn(SCRIPTS, name);
+
 /** What a command was given, once `parsed` has accepted it. */
 export type Parsed = {
   /** The words after the options, which `any` leaves for the command to count. */
@@ -164,7 +167,7 @@ export type Reading = { given: Parsed } | { help: string } | { refused: string }
  * many words and a folder that isn't there each give one line that names it.
  */
 export function reading(name: Command | Script, argv: string[]): Reading {
-  const spec: Spec = name in SCRIPTS ? SCRIPTS[name as Script] : SPECS[name as Command];
+  const spec: Spec = isScript(name) ? SCRIPTS[name] : SPECS[name];
   const refuse = (message: string, instead = `and \`${spec.run} --help\` says what it takes`) => {
     const said = `${spec.run}: ${message}, ${instead}`;
     return { refused: finding({ tool: "craftz", level: "error", message: said }) };

@@ -18,6 +18,7 @@ import { staleActions } from "./actions.ts";
 import {
   HELD_BY_HAND,
   type Newer,
+  OUTDATED,
   chosen,
   heldLine,
   newerTools,
@@ -46,7 +47,7 @@ export async function update(dir: string, log: string[], skip: string[]): Promis
     // pnpm outdated exits 1 when anything is outdated, with the list on stdout.
     out = textIn(error, "stdout");
   }
-  const found = JSON.parse(out || "{}") as Record<string, { current: string; latest: string }>;
+  const found = OUTDATED(JSON.parse(out || "{}"), "pnpm outdated");
   const minor: string[] = [];
   const majors: string[] = [];
   for (const [name, { current, latest }] of Object.entries(found)) {
@@ -115,9 +116,7 @@ export async function updateReference(
  *  its build of Vite, and `tsrs` is the build it type-checks with, which `svelte-check` loads.
  *  `tsrs` moves only here, since it has to stay the build Vite+ pins, pre-release or not. */
 function pinViteBuilds(dir: string): void {
-  const vitePlus = JSON.parse(
-    readFileSync(join(dir, "node_modules", "vite-plus", "package.json"), "utf8"),
-  ) as { dependencies?: Record<string, string> };
+  const vitePlus = readPkg(join(dir, "node_modules", "vite-plus"));
   const vite = vitePlus.dependencies?.["vite"];
   if (!vite) throw new Error("vite-plus depends on no vite, so pnpm's override can't name it");
   const settings = join(dir, "pnpm-workspace.yaml");

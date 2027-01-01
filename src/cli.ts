@@ -30,14 +30,14 @@ import { release } from "./release.ts";
 import { browserOnMain } from "./browser.ts";
 import { buildLog, status } from "./status.ts";
 import { browserTook, timing, verifyTook } from "./timing.ts";
-import { CRAFTZ, OWNER, type Pkg, here, isCraftz, read, readPkg } from "./reference.ts";
+import { CRAFTZ, OWNER, here, isCraftz, pkgIn, read, readPkg } from "./reference.ts";
 import { fixFiles } from "./rules.ts";
 import { cloudflareLogin, githubLogin, hasClassic } from "./settings.ts";
 import { upgrade } from "./upgrade.ts";
 import { finding, printOne } from "@amitkaps/markz/rules";
 import { craftzRules, help, helpOn, printed, printedPart, show } from "./stated.ts";
 import { notes } from "./notes.ts";
-import { type Command, type Parsed, SPECS, parsed } from "./args.ts";
+import { type Command, type Parsed, isCommand, parsed } from "./args.ts";
 import { checkFolder, origin } from "./survey.ts";
 import type { Finding } from "./types.ts";
 import { workerIn } from "./worker.ts";
@@ -94,7 +94,7 @@ function target(dir: string): Target {
     console.error(`craftz: ${dir} has no origin on GitHub under ${OWNER}.`);
     process.exit(1);
   }
-  const pkg = JSON.parse(read(join(dir, "package.json")) || "{}") as Pkg;
+  const pkg = pkgIn(read(join(dir, "package.json")));
   const site = workerIn(dir);
   return { repo, pkg, site, noCloudflare: site && cloudflareLogin() };
 }
@@ -308,10 +308,8 @@ const handlers: Record<Command, Handler> = {
 const command = process.argv[2];
 if (command === "-h" || command === "--help") {
   show(help());
-} else if (command !== undefined && Object.hasOwn(SPECS, command)) {
-  const done = await handlers[command as Command](
-    parsed(command as Command, process.argv.slice(3)),
-  );
+} else if (command !== undefined && isCommand(command)) {
+  const done = await handlers[command](parsed(command, process.argv.slice(3)));
   if (typeof done === "number") process.exitCode = done;
 } else {
   console.error(help());

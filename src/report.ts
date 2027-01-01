@@ -1,3 +1,4 @@
+import { listOf, number, object, text } from "./readers.ts";
 /** @prose
  * # align's report
  *
@@ -81,17 +82,17 @@ export function leftByHand(output: string, lint = ""): string[] {
   return [...new Set(found)];
 }
 
-type Diagnostic = {
-  code?: string;
-  severity?: string;
-  filename?: string;
-  labels?: { span?: { line?: number } }[];
-};
+const LABEL = object({}, { span: object({}, { line: number }) });
+const DIAGNOSTIC = object(
+  {},
+  { code: text, severity: text, filename: text, labels: listOf(LABEL) },
+);
+const LINTED = object({}, { diagnostics: listOf(DIAGNOSTIC) });
 
 // Each error in `vp lint --format json` as its rule and where it is. Anything else reads as none.
 function lintErrors(json: string): string[] {
   try {
-    const { diagnostics = [] } = JSON.parse(json) as { diagnostics?: Diagnostic[] };
+    const { diagnostics = [] } = LINTED(JSON.parse(json), "the lint's output");
     return diagnostics.flatMap(({ code, severity, filename, labels }) => {
       const rule = /\(([\w/-]+)\)$/.exec(code ?? "")?.[1];
       const line = labels?.[0]?.span?.line;

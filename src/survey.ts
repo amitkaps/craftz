@@ -9,12 +9,20 @@
  */
 import { join } from "node:path";
 import { RENAMED, RULES, holdsOf } from "./rules.ts";
-import type { BranchRule, Files, Finding, Repo, Rule } from "./types.ts";
+import {
+  BRANCH_RULES,
+  type BranchRule,
+  type Files,
+  type Finding,
+  type Repo,
+  type Rule,
+} from "./types.ts";
 import { githubLogin } from "./settings.ts";
 import { parts, stated } from "./stated.ts";
-import { OWNER, TOPIC, type Pkg, origin, read } from "./reference.ts";
+import { OWNER, TOPIC, origin, pkgIn, read } from "./reference.ts";
 import { type Worker, worker } from "./worker.ts";
 import { DEPARTURES, departuresIn } from "./departures.ts";
+import { type Reader, listOf, object, text } from "./readers.ts";
 
 export { type Worker, origin, worker };
 
@@ -37,12 +45,14 @@ export async function repos(): Promise<string[]> {
     { headers: token ? { authorization: `Bearer ${token}` } : {} },
   );
   if (!res.ok) throw new Error(`GitHub's search returned HTTP ${res.status}`);
-  const { items } = (await res.json()) as { items: { name: string }[] };
+  const { items } = object({ items: NAMED })(await res.json(), "GitHub's search");
   return items
     .map((it) => it.name)
     .filter((name) => name !== "craftz")
     .sort();
 }
+
+const NAMED = listOf(object({ name: text }));
 
 const FILES = [
   "package.json",
@@ -105,7 +115,7 @@ class RateLimit extends Error {
   override name = "RateLimit";
 }
 
-async function github(path: string): Promise<unknown> {
+async function github<T>(path: string, read: Reader<T>): Promise<T | Error> {
   try {
     const token = githubLogin();
     const res = await fetch(`https://api.github.com/repos/${OWNER}/${path}`, {
@@ -115,14 +125,14 @@ async function github(path: string): Promise<unknown> {
       return new RateLimit("GitHub's rate limit was reached");
     }
     if (!res.ok) throw new Error(`GitHub returned HTTP ${res.status}`);
-    return await res.json();
+    return read(await res.json(), path);
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
   }
 }
 
-export const branchRules = (repo: string) =>
-  github(`${repo}/rules/branches/main`) as Promise<BranchRule[] | Error>;
+export const branchRules = (repo: string): Promise<BranchRule[] | Error> =>
+  github(`${repo}/rules/branches/main`, BRANCH_RULES);
 
 /** @prose
  * # Labels
@@ -131,7 +141,7 @@ export const branchRules = (repo: string) =>
  * anyone, and a private one's to its owner.
  */
 export async function repoLabels(repo: string): Promise<string[] | Error> {
-  const found = (await github(`${repo}/labels?per_page=100`)) as { name: string }[] | Error;
+  const found = await github(`${repo}/labels?per_page=100`, NAMED);
   return found instanceof Error ? found : found.map((label) => label.name);
 }
 
@@ -217,7 +227,7 @@ export function checks(): Check[] {
 }
 
 function repoOf(files: Files): Repo {
-  const pkg = JSON.parse(files["package.json"] ?? "{}") as Pkg;
+  const pkg = pkgIn(files["package.json"] ?? "");
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const departures = departuresIn(files[DEPARTURES]);
   return { pkg, departures, files, deps, vitePlus: deps["vite-plus"], worker: worker(files) };

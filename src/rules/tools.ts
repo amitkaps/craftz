@@ -43,6 +43,8 @@ import {
   heldIn,
   pin,
 } from "./shared.ts";
+import { anything, listOf, object, recordOf, text as string } from "../readers.ts";
+import { isRecord } from "../shape.ts";
 
 /** @prose
  * # The toolchain
@@ -63,28 +65,33 @@ import {
  * from [ruled.ts](../ruled.ts), and the fix writes each one that differs, as edit.ts does. A
  * package's `pack` is read the same way, by the releases' rules.
  */
-export const OPTIONS = (JSON.parse(read(join(here, "tsconfig.json"))) as { compilerOptions: Json })
-  .compilerOptions;
+const TYPED = object({ types: listOf(string) });
+const OURS = object({ compilerOptions: TYPED })(
+  JSON.parse(read(join(here, "tsconfig.json"))),
+  "the reference's tsconfig.json",
+).compilerOptions;
+export const OPTIONS: Json = OURS;
 
 export type Tsconfig = { compilerOptions?: Json; include?: unknown } & Json;
 
 // What a SvelteKit repository's tsconfig adds: what it extends, the types SvelteKit generates, and
 // the content mapper that reads a `.svelte` file.
-const KIT = JSON.parse(read(join(here, "svelte", "tsconfig.json"))) as {
-  extends: string;
-  compilerOptions: { types: string[] };
-  contentMappers: Json[];
-};
+const KIT = object({
+  extends: string,
+  compilerOptions: TYPED,
+  contentMappers: listOf(recordOf(anything)),
+})(JSON.parse(read(join(here, "svelte", "tsconfig.json"))), "the reference's svelte/tsconfig.json");
 
 /** The options a repository's tsconfig writes, with SvelteKit's types in a SvelteKit one. */
 const optionsFor = (kit: boolean): Json =>
-  kit
-    ? { ...OPTIONS, types: [...(OPTIONS["types"] as string[]), ...KIT.compilerOptions.types] }
-    : OPTIONS;
+  kit ? { ...OPTIONS, types: [...OURS.types, ...KIT.compilerOptions.types] } : OPTIONS;
+
+const isTsconfig = (value: unknown): value is Tsconfig =>
+  isRecord(value) && (value["compilerOptions"] === undefined || isRecord(value["compilerOptions"]));
 
 export function tsconfigIn(text: string): Tsconfig | undefined {
   const parsed = jsonc(text);
-  return parsed && typeof parsed === "object" ? (parsed as Tsconfig) : undefined;
+  return isTsconfig(parsed) ? parsed : undefined;
 }
 
 /** Lowers the code-health record in `dir` to each count found, and never raises it. `pr` runs it

@@ -68,10 +68,12 @@ export async function shot(dir: string, input: Parsed): Promise<number> {
     return 1;
   }
   // A CommonJS package imports as its `default`, so `chromium` sits on the module or under it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- it's the repository's install, so its types aren't here
   const loaded = (await import(pathToFileURL(found).href)) as Partial<Playwright> & {
     default?: Playwright;
   };
-  const { chromium } = (loaded.chromium ? loaded : loaded.default) as Playwright;
+  const chromium = loaded.chromium ?? loaded.default?.chromium;
+  if (!chromium) throw new Error("@playwright/test exports no chromium");
 
   const browser = await chromium.launch().catch((error: unknown) => {
     console.error(`craftz shot: ${whyInShort(error)}`);
