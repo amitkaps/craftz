@@ -29,6 +29,7 @@ import { pinWorkerd } from "./runtime.ts";
 import { writePkg } from "./rules/shared.ts";
 import { OWNER, graduated, isPrerelease, readPkg } from "./reference.ts";
 import { sh } from "./clone.ts";
+import { textIn } from "./shape.ts";
 
 function breaking(from: string, to: string): boolean {
   const [a = 0, b = 0] = from.split(".").map(Number);
@@ -43,7 +44,7 @@ export async function update(dir: string, log: string[], skip: string[]): Promis
     out = await sh(dir, log, "pnpm", "outdated", "--format", "json");
   } catch (error) {
     // pnpm outdated exits 1 when anything is outdated, with the list on stdout.
-    out = (error as { stdout?: string }).stdout ?? "{}";
+    out = textIn(error, "stdout");
   }
   const found = JSON.parse(out || "{}") as Record<string, { current: string; latest: string }>;
   const minor: string[] = [];

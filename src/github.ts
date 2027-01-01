@@ -19,6 +19,7 @@
  */
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
+import { valueIn } from "./shape.ts";
 
 /** `owner/name` from a remote's URL, whatever its host: its last two path segments. */
 export const slugOf = (url: string): string | undefined => {
@@ -49,7 +50,7 @@ const filled = (path: string, where: Where): string =>
 
 /** An error from `gh`, cut to its message: the first line it wrote, with the call it came from. */
 function said(call: string, error: unknown): Error {
-  const text = String((error as { stderr?: unknown }).stderr ?? error).trim();
+  const text = String(valueIn(error, "stderr") ?? error).trim();
   return new Error(`${call}: ${text.split("\n")[0]}`);
 }
 

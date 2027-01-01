@@ -43,6 +43,7 @@ import { type Check, type Pull, checksOn, failedCheck, pullFrom, pullNumber } fr
 import { type Next, nextOf, timingOf } from "./pr.ts";
 import { capture } from "./reference.ts";
 import { running } from "./temp.ts";
+import { valueIn, whyOf } from "./shape.ts";
 
 const PAUSE = 10_000;
 const LIMIT = 25 * 60 * 1000;
@@ -142,7 +143,7 @@ export async function watch(start: Pull, github: Github): Promise<Outcome> {
       pr = github.read();
     } catch (error) {
       if (++misses < MISSES) continue;
-      return needs("error", `Watching #${number} stopped. ${(error as Error).message}`);
+      return needs("error", `Watching #${number} stopped. ${whyOf(error)}`);
     }
     misses = 0;
     head = pr.headRefOid;
@@ -167,7 +168,7 @@ export function claim(file: string): boolean {
     writeFileSync(file, String(process.pid), { flag: "wx" });
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (valueIn(error, "code") !== "EEXIST") throw error;
   }
   const holder = Number(readFileSync(file, "utf8"));
   if (holder > 0 && running(holder)) return false;
@@ -179,7 +180,7 @@ const toldIn = (file: string): string => {
   try {
     return readFileSync(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (valueIn(error, "code") !== "ENOENT") throw error;
     return "";
   }
 };
@@ -216,7 +217,7 @@ export async function wait(hook: boolean): Promise<number> {
     try {
       found = pullFrom(branch);
     } catch (error) {
-      console.error(finding({ tool: "craftz", level: "error", message: (error as Error).message }));
+      console.error(finding({ tool: "craftz", level: "error", message: whyOf(error) }));
       return 1;
     }
   }

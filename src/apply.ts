@@ -25,6 +25,7 @@ import {
   writeGitHub,
   writeWorker,
 } from "./settings.ts";
+import { whyInShort } from "./shape.ts";
 
 // A write answers what it left, like a Worker that isn't connected to its repository yet.
 export type Part = { name: string; read: () => Promise<string[]>; write: () => string[] | void };
@@ -73,15 +74,12 @@ function parts({ repo, pkg, site, noCloudflare }: Target): Part[] {
   return [merge, ...github, ...worker];
 }
 
-const reason = (error: unknown): string =>
-  error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error);
-
 // A part that can't be read is reported, not taken as drift, so it never triggers a write.
 async function read(part: Part): Promise<string[] | Error> {
   try {
     return await part.read();
   } catch (error) {
-    return new Error(`${part.name} couldn't be read: ${reason(error)}`);
+    return new Error(`${part.name} couldn't be read: ${whyInShort(error)}`);
   }
 }
 
@@ -122,7 +120,7 @@ export async function settle(all: Part[], wait = 2_000): Promise<Outcome[]> {
         continue;
       }
     } catch (error) {
-      lines.push(says(`failed: ${part.name}: ${reason(error)}`));
+      lines.push(says(`failed: ${part.name}: ${whyInShort(error)}`));
     }
     let after = await read(part);
     for (let tries = 0; tries < RETRIES && Array.isArray(after) && after.length; tries++) {

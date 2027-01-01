@@ -41,6 +41,7 @@ import { type Run, upgrade } from "./upgrade.ts";
 import { workerIn } from "./worker.ts";
 import { cloudflareLogin, githubLogin } from "./settings.ts";
 import { parsed } from "./args.ts";
+import { whyInShort } from "./shape.ts";
 
 // What the script is asked for is read before anything else, since a run clones every repository
 // and opens pull requests. `bump` is this script with craftz as the one repository.
@@ -176,7 +177,7 @@ async function phase(
       threw = true;
       writeFileSync(join(work, `${state.repo}.log`), state.log.join("\n"));
       state.status = "failed";
-      state.failed = (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
+      state.failed = whyInShort(error);
       if (step) state.cells[step] = "✗";
     }
     process.stderr.write(threw || (step && state.cells[step] === "✗") ? "✗" : ".");
@@ -286,8 +287,7 @@ async function tryTrial(): Promise<{ ok: boolean; line: string }> {
     const file = join(work, "trial.log");
     writeFileSync(file, log.join("\n"));
     process.stderr.write(`✗  ${seconds(began)}\n`);
-    const why = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    return { ok: false, line: `✗ trial: ${why}, its log in ${file}` };
+    return { ok: false, line: `✗ trial: ${whyInShort(error)}, its log in ${file}` };
   }
 }
 
@@ -377,7 +377,7 @@ if (!local) {
     try {
       said = catchUp(dir);
     } catch (error) {
-      said = `kept, since ${(error as Error).message.split("\n")[0]}`;
+      said = `kept, since ${whyInShort(error)}`;
     }
     return `  ${repo.padEnd(width)}  ${said}`;
   });

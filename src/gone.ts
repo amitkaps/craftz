@@ -78,6 +78,7 @@ import { capture } from "./reference.ts";
 import { browserOnMain } from "./browser.ts";
 import { LABELS } from "./settings.ts";
 import { clear, cleared } from "./temp.ts";
+import { valueIn, whyOf } from "./shape.ts";
 
 /** Runs a step of `pr` or `gone`, with its output shown. A step that fails stops the command with
  *  one line, since its own output, above it, says why. */
@@ -86,7 +87,7 @@ export function step(command: string, ...args: string[]): void {
     execFileSync(command, args, { stdio: "inherit" });
   } catch (error) {
     // A command that couldn't start, like a missing `gh`, has no status and no output to point to.
-    if (typeof (error as { status?: unknown }).status !== "number") throw error;
+    if (typeof valueIn(error, "status") !== "number") throw error;
     const message = `\`${[command, ...args].join(" ")}\` failed, and its output above says why`;
     console.error(finding({ tool: "craftz", level: "error", message }));
     process.exit(1);
@@ -340,7 +341,7 @@ function mergeReady(branch: string): string | undefined {
     }
     return unmerged(pr, checks);
   } catch (error) {
-    return `#${pr.number} hasn't merged yet, and its checks weren't read. ${(error as Error).message}`;
+    return `#${pr.number} hasn't merged yet, and its checks weren't read. ${whyOf(error)}`;
   }
 }
 

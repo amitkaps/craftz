@@ -18,6 +18,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { isRecord, textIn } from "./shape.ts";
 
 /** A node of the tree oxc parses, with its place in the text. */
 export interface Node {
@@ -30,33 +31,49 @@ export interface Node {
 type Parse = (file: string, text: string) => { program: Node; errors: unknown[] };
 let parseSync: Parse | undefined;
 
+function parser(): Parse {
+  const vitePlus = createRequire(createRequire(import.meta.url).resolve("vite-plus"));
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a required module has no types
+  const utils = vitePlus("vite/rolldown/utils") as { parseSync: Parse };
+  return utils.parseSync;
+}
+
 /** The program in `text`, or `undefined` where it doesn't parse. */
 export function parsed(text: string): Node | undefined {
-  parseSync ??= (
-    createRequire(createRequire(import.meta.url).resolve("vite-plus"))("vite/rolldown/utils") as {
-      parseSync: Parse;
-    }
-  ).parseSync;
+  parseSync ??= parser();
   const { program, errors } = parseSync("config.ts", text);
   return errors.length ? undefined : program;
 }
 
-export const nodes = (value: unknown): Node[] => (Array.isArray(value) ? (value as Node[]) : []);
+const isNode = (value: unknown): value is Node =>
+  isRecord(value) &&
+  typeof value["type"] === "string" &&
+  typeof value["start"] === "number" &&
+  typeof value["end"] === "number";
+
+/** The nodes in a list. A gap in an array, as in `[1, , 2]`, is no node, so it's passed over. */
+export const nodes = (value: unknown): Node[] =>
+  Array.isArray(value) ? value.filter((it) => isNode(it)) : [];
+
+/** The node at `key`, like a call's `callee`, or `undefined` where there's none. */
+export function nodeIn(node: Node | undefined, key: string): Node | undefined {
+  const value = node?.[key];
+  return isNode(value) ? value : undefined;
+}
 
 /** The object a config exports, as in `export default defineConfig({…})` or `{…}`. */
 export function exported(text: string): Node | undefined {
   const body = nodes(parsed(text)?.["body"]);
-  let value = body.find((node) => node.type === "ExportDefaultDeclaration")?.["declaration"] as
-    | Node
-    | undefined;
+  const statement = body.find((node) => node.type === "ExportDefaultDeclaration");
+  let value = nodeIn(statement, "declaration");
   if (value?.type === "CallExpression") value = nodes(value["arguments"])[0];
   return value?.type === "ObjectExpression" ? value : undefined;
 }
 
 export const keyOf = (property: Node): unknown => {
-  const key = property["key"] as Node;
+  const key = nodeIn(property, "key");
   if (property["computed"]) return undefined;
-  const name: unknown = key["name"] ?? key["value"];
+  const name: unknown = key?.["name"] ?? key?.["value"];
   // A number as a key is its string, as JavaScript reads `{ 20: 1 }`, so a path finds it.
   return typeof name === "number" ? String(name) : name;
 };
@@ -70,7 +87,10 @@ export function at(object: Node | undefined, path: string[]): Node | undefined {
   let node = object;
   for (const key of path) {
     if (node?.type !== "ObjectExpression") return undefined;
-    node = properties(node).find((it) => keyOf(it) === key)?.["value"] as Node | undefined;
+    node = nodeIn(
+      properties(node).find((it) => keyOf(it) === key),
+      "value",
+    );
   }
   return node;
 }
@@ -81,8 +101,9 @@ export function literal(node: Node | undefined): unknown {
   if (!node) return undefined;
   switch (node.type) {
     case "Literal": {
-      const regex = node["regex"] as { pattern: string; flags: string } | undefined;
-      return regex ? new RegExp(regex.pattern, regex.flags) : node["value"];
+      const regex = node["regex"];
+      if (!isRecord(regex)) return node["value"];
+      return new RegExp(textIn(regex, "pattern"), textIn(regex, "flags"));
     }
     case "ArrayExpression":
       return nodes(node["elements"])
@@ -91,7 +112,7 @@ export function literal(node: Node | undefined): unknown {
     case "ObjectExpression":
       return Object.fromEntries(
         properties(node)
-          .map((it) => [keyOf(it), literal(it["value"] as Node)])
+          .map((it) => [keyOf(it), literal(nodeIn(it, "value"))])
           .filter(([, value]) => value !== undefined),
       );
     default:
@@ -102,9 +123,7 @@ export function literal(node: Node | undefined): unknown {
 /** Every node under `node`, itself first, in the order they're written. */
 export function within(node: Node): Node[] {
   const children = Object.values(node).flatMap((value) =>
-    (Array.isArray(value) ? value : [value]).filter(
-      (it): it is Node => typeof (it as Node | null)?.type === "string",
-    ),
+    nodes(Array.isArray(value) ? value : [value]),
   );
   return [node, ...children.flatMap(within)];
 }
@@ -113,7 +132,7 @@ export function within(node: Node): Node[] {
 export function passedTo(text: string, name: string): Node | undefined {
   const program = parsed(text);
   const call = (program ? within(program) : []).find(
-    (node) => node.type === "CallExpression" && (node["callee"] as Node)["name"] === name,
+    (node) => node.type === "CallExpression" && nodeIn(node, "callee")?.["name"] === name,
   );
   const first = nodes(call?.["arguments"])[0];
   return first?.type === "ObjectExpression" ? first : undefined;
@@ -161,15 +180,15 @@ function imported(module: Module, name: string, seen: string[]): string[] | unde
   if (!module.file) return undefined;
   for (const statement of nodes(module.program["body"])) {
     if (statement.type !== "ImportDeclaration" || statement["importKind"] === "type") continue;
-    const source = String((statement["source"] as Node)["value"]);
+    const source = String(nodeIn(statement, "source")?.["value"]);
     if (!source.startsWith(".") || !source.endsWith(".ts")) continue;
     const specifier = nodes(statement["specifiers"]).find(
-      (it) => it.type === "ImportSpecifier" && (it["local"] as Node)["name"] === name,
+      (it) => it.type === "ImportSpecifier" && nodeIn(it, "local")?.["name"] === name,
     );
     if (!specifier) continue;
     const from = join(dirname(module.file), source);
     const program = existsSync(from) ? parsed(readFileSync(from, "utf8")) : undefined;
-    const exported = String((specifier["imported"] as Node)["name"]);
+    const exported = String(nodeIn(specifier, "imported")?.["name"]);
     if (!program || !exportsConst(program, exported)) return undefined;
     return strings(
       { type: "Identifier", start: 0, end: 0, name: exported },
@@ -183,12 +202,12 @@ function imported(module: Module, name: string, seen: string[]): string[] | unde
 // Whether the program exports `name` as a `const` it declares.
 const exportsConst = (program: Node, name: string): boolean =>
   nodes(program["body"]).some((statement) => {
-    const declared = statement["declaration"] as Node | undefined;
+    const declared = nodeIn(statement, "declaration");
     return (
       statement.type === "ExportNamedDeclaration" &&
       declared?.type === "VariableDeclaration" &&
       declared["kind"] === "const" &&
-      nodes(declared["declarations"]).some((it) => (it["id"] as Node)["name"] === name)
+      nodes(declared["declarations"]).some((it) => nodeIn(it, "id")?.["name"] === name)
     );
   });
 
@@ -196,12 +215,12 @@ const exportsConst = (program: Node, name: string): boolean =>
 function constsOf(program: Node): Consts {
   const consts: Consts = new Map();
   for (const statement of nodes(program["body"])) {
-    const declared = (statement["declaration"] as Node | undefined) ?? statement;
+    const declared = nodeIn(statement, "declaration") ?? statement;
     if (declared.type !== "VariableDeclaration" || declared["kind"] !== "const") continue;
     for (const it of nodes(declared["declarations"])) {
-      const id = it["id"] as Node;
-      if (id.type === "Identifier" && it["init"])
-        consts.set(String(id["name"]), it["init"] as Node);
+      const id = nodeIn(it, "id");
+      const init = nodeIn(it, "init");
+      if (id?.type === "Identifier" && init) consts.set(String(id["name"]), init);
     }
   }
   return consts;
@@ -210,13 +229,13 @@ function constsOf(program: Node): Consts {
 // Whether `name` is read as an object anywhere, as in `name.push(…)` or `name[0] = …`.
 const changeable = (program: Node, name: string): boolean =>
   within(program).some(
-    (node) => node.type === "MemberExpression" && (node["object"] as Node)["name"] === name,
+    (node) => node.type === "MemberExpression" && nodeIn(node, "object")?.["name"] === name,
   );
 
 // The strings a list node holds, or `undefined` where the file alone can't say.
 function strings(node: Node | undefined, module: Module, seen: string[]): string[] | undefined {
   if (node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression")
-    return strings(node["expression"] as Node, module, seen);
+    return strings(nodeIn(node, "expression"), module, seen);
   if (node?.type === "Identifier") {
     const name = String(node["name"]);
     const init = module.consts.get(name);
@@ -224,20 +243,17 @@ function strings(node: Node | undefined, module: Module, seen: string[]): string
     if (!init) return imported(module, name, seen);
     return strings(init, module, [...seen, name]);
   }
-  if (node?.type !== "ArrayExpression") return undefined;
-  const out: string[] = [];
-  for (const element of node["elements"] as (Node | null)[]) {
-    const value = element?.type === "Literal" ? element["value"] : undefined;
-    const got =
-      element?.type === "SpreadElement"
-        ? strings(element["argument"] as Node, module, seen)
-        : typeof value === "string"
-          ? [value]
-          : undefined;
-    if (!got) return undefined;
-    out.push(...got);
-  }
-  return out;
+  const elements = node?.["elements"];
+  if (node?.type !== "ArrayExpression" || !Array.isArray(elements)) return undefined;
+  const entries = elements.map((it) => entry(it, module, seen));
+  return entries.every((it) => it !== undefined) ? entries.flat() : undefined;
+}
+
+// The strings one entry of a list adds. A gap is no string, so a list with one isn't whole.
+function entry(it: unknown, module: Module, seen: string[]): string[] | undefined {
+  if (!isNode(it)) return undefined;
+  if (it.type === "SpreadElement") return strings(nodeIn(it, "argument"), module, seen);
+  return it.type === "Literal" && typeof it["value"] === "string" ? [it["value"]] : undefined;
 }
 
 // Whether an object node is written whole, with no spread and no computed key.

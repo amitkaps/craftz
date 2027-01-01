@@ -14,12 +14,13 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Node, exported, literal, nodes, properties } from "./config.ts";
+import { type Node, exported, literal, nodeIn, nodes, properties } from "./config.ts";
 import { withValues, withWhole, withoutKey } from "./edit.ts";
 import { readPkg } from "./reference.ts";
 import { keyed, written } from "./ruled.ts";
 import { writePkg } from "./rules/shared.ts";
 import type { Departures } from "./types.ts";
+import { isRecord } from "./shape.ts";
 
 export const DEPARTURES = "craftz.config.ts";
 
@@ -29,11 +30,16 @@ const KEYS = ["hold", "codeHealth"];
 function plain(node: Node | undefined): boolean {
   if (!node) return false;
   if (node.type === "Literal") return true;
-  if (node.type === "ArrayExpression") return nodes(node["elements"]).every(plain);
+  if (node.type === "ArrayExpression") {
+    // A gap, as in `[1, , 2]`, is no node, so the array isn't written out.
+    const elements = node["elements"];
+    const held = nodes(elements);
+    return Array.isArray(elements) && held.length === elements.length && held.every(plain);
+  }
   if (node.type !== "ObjectExpression") return false;
   const all = nodes(node["properties"]);
   const named = properties(node);
-  return all.length === named.length && named.every((it) => plain(it["value"] as Node));
+  return all.length === named.length && named.every((it) => plain(nodeIn(it, "value")));
 }
 
 /** What a `craftz.config.ts` states, or why it can't be read. A file that's missing or blank,
@@ -41,10 +47,10 @@ function plain(node: Node | undefined): boolean {
 export function departuresIn(text: string | undefined): Departures | string {
   if (!text?.trim()) return {};
   const object = exported(text);
-  if (!object) return `${DEPARTURES} doesn't export an object`;
+  const value = literal(object);
+  if (!object || !isRecord(value)) return `${DEPARTURES} doesn't export an object`;
   if (!plain(object))
     return `${DEPARTURES} holds a value that isn't written out, which can't be read`;
-  const value = literal(object) as Record<string, unknown>;
   const other = Object.keys(value).find((key) => !KEYS.includes(key));
   if (other) return `${DEPARTURES} has ${keyed(other)}, which isn't one of ${KEYS.join(", ")}`;
   const { hold } = value;
@@ -71,9 +77,9 @@ export function departuresText(departures: Departures): string {
     "export default {",
   ];
   for (const [key, value] of Object.entries(departures)) {
-    if (value === undefined) continue;
+    if (!isRecord(value)) continue;
     lines.push(`  ${keyed(key)}: {`);
-    for (const [inner, it] of Object.entries(value as Record<string, unknown>)) {
+    for (const [inner, it] of Object.entries(value)) {
       lines.push(`    ${keyed(inner)}: ${written(it)},`);
     }
     lines.push("  },");

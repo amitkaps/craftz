@@ -17,6 +17,7 @@
  * line of its own and never fails the command, since a result that can't be read isn't a pass.
  */
 import { type Where, api, repoIn } from "./github.ts";
+import { whyOf } from "./shape.ts";
 
 /** The workflow file a repository's browser checks run from. */
 export const BROWSER_WORKFLOW = "browser.yml";
@@ -80,6 +81,6 @@ export function browserOnMain(where: Where = {}): string | undefined {
     ) as { workflow_runs: Run[] };
     return browserWords(workflow_runs);
   } catch (error) {
-    return unread((error as Error).message);
+    return unread(whyOf(error));
   }
 }

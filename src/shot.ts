@@ -25,6 +25,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Parsed } from "./args.ts";
+import { whyInShort } from "./shape.ts";
 
 const QUIET_MS = 10_000;
 const DRAWN_MS = 5_000;
@@ -73,8 +74,7 @@ export async function shot(dir: string, input: Parsed): Promise<number> {
   const { chromium } = (loaded.chromium ? loaded : loaded.default) as Playwright;
 
   const browser = await chromium.launch().catch((error: unknown) => {
-    const first = String(error instanceof Error ? error.message : error).split("\n")[0];
-    console.error(`craftz shot: ${first}`);
+    console.error(`craftz shot: ${whyInShort(error)}`);
     console.error("Install the browser with: pnpm exec playwright install --only-shell chromium");
     return undefined;
   });
