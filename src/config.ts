@@ -31,15 +31,16 @@ export interface Node {
 type Parse = (file: string, text: string) => { program: Node; errors: unknown[] };
 let parseSync: Parse | undefined;
 
+function parser(): Parse {
+  const vitePlus = createRequire(createRequire(import.meta.url).resolve("vite-plus"));
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a required module has no types
+  const utils = vitePlus("vite/rolldown/utils") as { parseSync: Parse };
+  return utils.parseSync;
+}
+
 /** The program in `text`, or `undefined` where it doesn't parse. */
 export function parsed(text: string): Node | undefined {
-  parseSync ??=
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a required module has no types
-    (
-      createRequire(createRequire(import.meta.url).resolve("vite-plus"))("vite/rolldown/utils") as {
-        parseSync: Parse;
-      }
-    ).parseSync;
+  parseSync ??= parser();
   const { program, errors } = parseSync("config.ts", text);
   return errors.length ? undefined : program;
 }
@@ -244,21 +245,15 @@ function strings(node: Node | undefined, module: Module, seen: string[]): string
   }
   const elements = node?.["elements"];
   if (node?.type !== "ArrayExpression" || !Array.isArray(elements)) return undefined;
-  const out: string[] = [];
-  for (const it of elements) {
-    // A gap is no string, so the list isn't whole.
-    const element = isNode(it) ? it : undefined;
-    const value = element?.type === "Literal" ? element["value"] : undefined;
-    const got =
-      element?.type === "SpreadElement"
-        ? strings(nodeIn(element, "argument"), module, seen)
-        : typeof value === "string"
-          ? [value]
-          : undefined;
-    if (!got) return undefined;
-    out.push(...got);
-  }
-  return out;
+  const entries = elements.map((it) => entry(it, module, seen));
+  return entries.every((it) => it !== undefined) ? entries.flat() : undefined;
+}
+
+// The strings one entry of a list adds. A gap is no string, so a list with one isn't whole.
+function entry(it: unknown, module: Module, seen: string[]): string[] | undefined {
+  if (!isNode(it)) return undefined;
+  if (it.type === "SpreadElement") return strings(nodeIn(it, "argument"), module, seen);
+  return it.type === "Literal" && typeof it["value"] === "string" ? [it["value"]] : undefined;
 }
 
 // Whether an object node is written whole, with no spread and no computed key.
