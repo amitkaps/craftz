@@ -6,9 +6,9 @@
  * request from the last 30 that merged.
  */
 import { stripVTControlCharacters } from "node:util";
-import { pagesAsync, api } from "./github.ts";
+import { getAsync, ghAsync, pagesAsync } from "./github.ts";
 import { took } from "./pr.ts";
-import { OWNER, gh } from "./reference.ts";
+import { OWNER } from "./reference.ts";
 import { type Read, anything, listOf, number, object, orNull, text } from "./readers.ts";
 
 /** How long `verify` took on CI and the job it ran in, and the step that ended last in `verify`,
@@ -39,9 +39,13 @@ export function slowestIn(log: string, start: string): Verified["slowest"] {
 }
 
 // The id of a workflow's latest run that passed, on pull requests only when `event` says so.
-function latestPassing(repo: string, workflow: string, event?: string): number | undefined {
+async function latestPassing(
+  repo: string,
+  workflow: string,
+  event?: string,
+): Promise<number | undefined> {
   const listed: unknown = JSON.parse(
-    gh(
+    await ghAsync([
       "run",
       "list",
       "-R",
@@ -55,7 +59,7 @@ function latestPassing(repo: string, workflow: string, event?: string): number |
       "1",
       "--json",
       "databaseId",
-    ),
+    ]),
   );
   return listOf(object({ databaseId: number }))(listed, "the run list")[0]?.databaseId;
 }
@@ -65,9 +69,9 @@ const JOB = object({ id: number, ...SPAN, steps: listOf(object({ name: text, ...
 type Job = Read<typeof JOB>;
 
 // The jobs of a run.
-const jobsOf = (repo: string, id: number): Job[] =>
+const jobsOf = async (repo: string, id: number): Promise<Job[]> =>
   object({ jobs: listOf(JOB) })(
-    JSON.parse(gh("api", `repos/${OWNER}/${repo}/actions/runs/${id}/jobs`)),
+    await getAsync(`repos/${OWNER}/${repo}/actions/runs/${id}/jobs`),
     `run ${id}`,
   ).jobs;
 
@@ -76,13 +80,10 @@ const secondsOf = (span: { started_at: string; completed_at: string }): number =
 
 // The step that ended last in a job, or `undefined` where its log can't be read: one GitHub has
 // dropped, or a gh without the flag, still leaves the time.
-function slowestOf(repo: string, job: number, start: string): Verified["slowest"] {
+async function slowestOf(repo: string, job: number, start: string): Promise<Verified["slowest"]> {
   try {
-    const log = gh(
-      "api",
-      "--allow-escape-sequences",
-      `repos/${OWNER}/${repo}/actions/jobs/${job}/logs`,
-    );
+    const path = `repos/${OWNER}/${repo}/actions/jobs/${job}/logs`;
+    const log = await ghAsync(["api", "--allow-escape-sequences", path]);
     return slowestIn(log, start);
   } catch {
     return undefined;
@@ -92,15 +93,15 @@ function slowestOf(repo: string, job: number, start: string): Verified["slowest"
 /** What the `Verify` step took in the latest pull request's CI run that passed, or `undefined`
  *  when there's none or GitHub can't be read. A run on a push to `main` only warms the cache, so
  *  it's left out. A log that can't be read leaves out the slowest step. */
-export function verifyTook(repo: string): Verified | undefined {
+export async function verifyTook(repo: string): Promise<Verified | undefined> {
   try {
-    const id = latestPassing(repo, "ci.yml", "pull_request");
+    const id = await latestPassing(repo, "ci.yml", "pull_request");
     if (id === undefined) return undefined;
-    const job = jobsOf(repo, id).find((it) => it.steps.some((s) => s.name === "Verify"));
+    const job = (await jobsOf(repo, id)).find((it) => it.steps.some((s) => s.name === "Verify"));
     const step = job?.steps.find((s) => s.name === "Verify");
     if (!job || !step) return undefined;
     const seconds = secondsOf(step);
-    const slowest = slowestOf(repo, job.id, step.started_at);
+    const slowest = await slowestOf(repo, job.id, step.started_at);
     // The step's times are whole seconds and the log's aren't, so a step can't end after it.
     return slowest
       ? { seconds, job: secondsOf(job), slowest: { ...slowest, at: Math.min(slowest.at, seconds) } }
@@ -113,11 +114,11 @@ export function verifyTook(repo: string): Verified | undefined {
 /** What the `test:browser` step took in the latest `browser` run that passed, in seconds, or `undefined`
  *  when a repository has no `browser` workflow, no run passed, or GitHub can't be read. It's the
  *  latest run on any branch, `main` after a merge or one started by hand. */
-export function browserTook(repo: string): number | undefined {
+export async function browserTook(repo: string): Promise<number | undefined> {
   try {
-    const id = latestPassing(repo, "browser.yml");
+    const id = await latestPassing(repo, "browser.yml");
     if (id === undefined) return undefined;
-    const step = jobsOf(repo, id)
+    const step = (await jobsOf(repo, id))
       .flatMap((job) => job.steps)
       .find((it) => it.name.includes("test:browser"));
     return step ? secondsOf(step) : undefined;
@@ -275,10 +276,8 @@ type Where = { repo: string };
 // The last 30 merged pull requests, oldest first, each with its commits, read side by side since
 // they don't depend on each other.
 async function mergedPrs(where: Where): Promise<Merged[]> {
-  const closed = api(
-    "GET",
+  const closed = await getAsync(
     "repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100",
-    undefined,
     where,
   );
   const merged = CLOSED(closed, "the closed pull requests")
@@ -326,21 +325,19 @@ function passingSteps(runs: (PrRun & { databaseId: number })[], where: Where): P
 /** Reads the last 30 merged pull requests and their runs, and times them. */
 export async function timing(repo: string): Promise<string[]> {
   const where = { repo: `${OWNER}/${repo}` };
-  const prs = await mergedPrs(where);
-  const listed: unknown = JSON.parse(
-    gh(
-      "run",
-      "list",
-      "-R",
-      `${OWNER}/${repo}`,
-      "--event",
-      "pull_request",
-      "--limit",
-      "200",
-      "--json",
-      "workflowName,headSha,conclusion,startedAt,updatedAt,databaseId",
-    ),
-  );
-  const runs = PR_RUNS(listed, "the run list");
+  const listing = ghAsync([
+    "run",
+    "list",
+    "-R",
+    `${OWNER}/${repo}`,
+    "--event",
+    "pull_request",
+    "--limit",
+    "200",
+    "--json",
+    "workflowName,headSha,conclusion,startedAt,updatedAt,databaseId",
+  ]);
+  const [prs, listed] = await Promise.all([mergedPrs(where), listing]);
+  const runs = PR_RUNS(JSON.parse(listed), "the run list");
   return [...timingIn(prs, runs), ...stepsIn(await passingSteps(runs, where))];
 }

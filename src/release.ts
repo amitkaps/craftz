@@ -131,7 +131,7 @@ export function onOrigin(dir: string, branch: string, commit: string): "absent" 
 }
 
 /** Opens the pull request that releases the folder's package at a version. */
-export function release(dir: string, input: Parsed): void {
+export async function release(dir: string, input: Parsed): Promise<void> {
   const given = input.text("notes");
   const [version, ...extra] = input.words;
 
@@ -153,7 +153,7 @@ export function release(dir: string, input: Parsed): void {
     }
   };
 
-  const file = onMain(repo, "package.json");
+  const file = await onMain(repo, "package.json");
   const text = file.text;
   const pkg = pkgIn(text);
 
@@ -163,7 +163,7 @@ export function release(dir: string, input: Parsed): void {
 
   let plan = "";
   try {
-    plan = onMain(repo, "docs/plan.md").text;
+    plan = (await onMain(repo, "docs/plan.md")).text;
   } catch {
     fail(`${repo} has no docs/plan.md on main.`);
   }

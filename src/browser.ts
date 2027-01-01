@@ -16,7 +16,7 @@
  * A repository without the workflow, or without `gh`, says nothing. Any other error is said in a
  * line of its own and never fails the command, since a result that can't be read isn't a pass.
  */
-import { type Where, api, repoIn } from "./github.ts";
+import { type Where, getAsync, repoIn } from "./github.ts";
 import { whyOf } from "./shape.ts";
 import { type Read, listOf, object, orNull, text } from "./readers.ts";
 
@@ -67,7 +67,7 @@ export function browserWords(runs: Run[]): string {
 /** How the latest `browser` run on `main` ended, in a sentence. It is `undefined` when the repository
  *  has no `browser` workflow, no GitHub origin or no `gh`. Any other error is said, since a result
  *  that can't be read isn't a pass. */
-export function browserOnMain(where: Where = {}): string | undefined {
+export async function browserOnMain(where: Where = {}): Promise<string | undefined> {
   let repo = where.repo;
   try {
     repo ??= repoIn(where.cwd);
@@ -76,10 +76,8 @@ export function browserOnMain(where: Where = {}): string | undefined {
     return undefined;
   }
   try {
-    const found = api(
-      "GET",
+    const found = await getAsync(
       `repos/{repo}/actions/workflows/${BROWSER_WORKFLOW}/runs?branch=main&per_page=${RUNS}`,
-      undefined,
       { ...where, repo },
     );
     return browserWords(RUNS_PAGE(found, "GitHub's run list").workflow_runs);

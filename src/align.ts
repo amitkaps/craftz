@@ -52,7 +52,7 @@ if (!githubLogin()) {
   console.error("pnpm align needs gh logged in as the owner.");
   process.exit(1);
 }
-const noCloudflare = cloudflareLogin();
+const noCloudflare = await cloudflareLogin();
 if (noCloudflare) console.log(`not written: the Workers' build settings, since ${noCloudflare}`);
 
 const candidate = given.flag("candidate");
