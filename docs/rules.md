@@ -356,7 +356,7 @@ A package's site is `prose build`, the repository read as a document. Docs are p
 
 ### Agents
 
-- [`docs-agents`]{#docs-agents}: every `AGENTS.md` opens with [the reference's](../reference/AGENTS.md) two sections, word for word, and `CLAUDE.md` holds only `@AGENTS.md`.
+- [`docs-agents`]{#docs-agents}: every `AGENTS.md` opens with [the reference's](../reference/AGENTS.md) two sections, word for word, and `CLAUDE.md` holds only `@AGENTS.md`. The reference says how a pull request merges in a package and in any other repository, and each gets only the bullet for its own kind.
 - [`docs-worktrees`]{#docs-worktrees}: `.gitignore` lists `.claude/worktrees`, where Claude Code's agents work in a worktree of the repository, so `git status` and the stop hook's untracked-files check don't see another change's files. The fix adds it.
 - [`docs-claude`]{#docs-claude}: every repository has the reference's [.claude/settings.json](../reference/.claude/settings.json) and its hooks, [session-start.sh](../reference/.claude/hooks/session-start.sh) and [suggest-clear.sh](../reference/.claude/hooks/suggest-clear.sh), word for word. Its `attribution` is `false`, since `pr` writes each commit with the title alone, so Claude Code's lines for a commit have nowhere to go. The fix writes them whole.
 

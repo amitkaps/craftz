@@ -264,6 +264,9 @@ export const DOCS_RULES: Rule[] = [
  * A section runs from its `## ` heading to the next. The fix writes this repository's shared
  * sections over a repository's own, or puts them before its first section when they're
  * missing, and leaves the rest of the file alone.
+ *
+ * A pull request merges one way in a package and another way anywhere else. The reference has a
+ * bullet for each, which opens by naming the one it's for, and a repository gets only its own.
  */
 const SECTIONS = ["craftz", "Prose"];
 // A section that was shared once, and that the fix removes from a repository that still has it.
@@ -291,20 +294,29 @@ const sectionOf = (heading: string): RegExp =>
   new RegExp(`^## ${heading}\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m");
 const section = (text: string, heading: string): string | undefined =>
   sectionOf(heading).exec(text)?.[1]?.trim();
+const FOR_PACKAGE = "- In a package, ";
+const FOR_OTHERS = "- In a repository that isn't a package, ";
+// The reference's AGENTS.md, without the bullets for a repository of the other kind.
+const agentsFor = (reference: string, pkg: Pkg): string => {
+  const other = pkg.private ? FOR_PACKAGE : FOR_OTHERS;
+  return reference
+    .split("\n")
+    .filter((line) => !line.startsWith(other))
+    .join("\n");
+};
 const agents = read(join(here, "AGENTS.md"));
 
 export const AGENTS_RULES: Rule[] = [
   {
     id: "docs-agents",
-    check: ({ files }) => {
+    check: ({ pkg, files }) => {
       const text = files["AGENTS.md"];
       if (!text) return drifted(["no AGENTS.md"]);
+      const ours = agentsFor(agents, pkg);
       const drift = SECTIONS.flatMap((heading) => {
         const have = section(text, heading);
         if (!have) return [`no ${heading} section`];
-        return have === section(agents, heading)
-          ? []
-          : [`${heading} section differs from craftz's`];
+        return have === section(ours, heading) ? [] : [`${heading} section differs from craftz's`];
       });
       for (const heading of RETIRED) {
         if (section(text, heading)) drift.push(`${heading} section, which craftz no longer shares`);
@@ -315,7 +327,7 @@ export const AGENTS_RULES: Rule[] = [
     fix: {
       in: "files",
       apply: (dir, std) => {
-        const ours = read(join(std, "AGENTS.md"));
+        const ours = agentsFor(read(join(std, "AGENTS.md")), readPkg(dir));
         const path = join(dir, "AGENTS.md");
         let text = read(path) || "# AGENTS.md\n";
         let after = -1;
